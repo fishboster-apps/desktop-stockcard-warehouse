@@ -7,6 +7,7 @@ import math
 import os
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from typing import Any, Dict, List, Optional
@@ -16,6 +17,10 @@ from src.services.item_service import ItemService
 from src.services.trans_service import TransactionService
 from src.services.report_service import ReportService
 from src.services.backup_service import backup_database
+from src.db.profile_repo import get_active_profile
+from src.services.sync_client import SyncClient, SyncClientError
+from src.services.sync_service import SyncService
+from src.ui.server_dialog import ServerDialog
 from src.ui.export_dialog import ExportDialog
 from src.ui.helpers import (
     FONT_TITLE,
@@ -472,9 +477,34 @@ class MainWindow(ttk.Frame):
         self.status_lbl = ttk.Label(parent, text="Siap", font=FONT_BODY, foreground="#666666")
         self.status_lbl.pack(side="left")
 
+        self.sync_progress = ttk.Progressbar(
+            parent,
+            orient="horizontal",
+            length=130,
+            mode="determinate",
+            maximum=100,
+        )
+        self.sync_progress.pack(side="left", padx=(10, 0))
+
         # Right side system tools (Clean, 10 pt buttons)
         sys_btn_box = ttk.Frame(parent)
         sys_btn_box.pack(side="right")
+
+        self.btn_server = ttk.Button(
+            sys_btn_box,
+            text="🌐 Koneksi Server",
+            style="Action.TButton",
+            command=self._on_server_click,
+        )
+        self.btn_server.pack(side="left", padx=(0, 6))
+
+        self.btn_sync = ttk.Button(
+            sys_btn_box,
+            text="🔄 Sync",
+            style="Action.TButton",
+            command=self._on_sync_click,
+        )
+        self.btn_sync.pack(side="left", padx=(0, 6))
 
         self.btn_dashboard = ttk.Button(
             sys_btn_box,
@@ -507,6 +537,7 @@ class MainWindow(ttk.Frame):
             command=self._on_backup_click,
         )
         backup_btn.pack(side="left")
+        self._update_sync_status_label()
 
     # --------------------------------------------------------------------------
     # Search Placeholder Handling
@@ -1046,3 +1077,71 @@ class MainWindow(ttk.Frame):
                 f"Terjadi kesalahan saat membackup database:\n{e}",
                 parent=self.parent,
             )
+
+    def _update_sync_status_label(self) -> None:
+        conn = self.item_service._get_conn()
+        profile = get_active_profile(conn)
+        if profile:
+            self.status_lbl.config(
+                text=f"Terhubung: {profile['warehouse']} ({profile['username']})"
+            )
+        else:
+            self.status_lbl.config(text="Mode Offline")
+
+    def _on_server_click(self) -> None:
+        conn = self.item_service._get_conn()
+        ServerDialog(self.parent, conn, on_profile_changed=self._update_sync_status_label)
+
+    def _on_sync_click(self) -> None:
+        conn = self.item_service._get_conn()
+        profile = get_active_profile(conn)
+        if not profile or not profile.get("access_token"):
+            messagebox.showinfo(
+                "Belum Terhubung",
+                "Silakan atur dan login ke profil server terlebih dahulu melalui tombol 'Koneksi Server'.",
+                parent=self.parent,
+            )
+            return
+
+        self.btn_sync.config(state="disabled")
+        self.sync_progress["value"] = 0
+
+        def _worker() -> None:
+            client = SyncClient(
+                profile["address"],
+                profile["address_key"],
+                access_token=profile["access_token"],
+            )
+            svc = SyncService(conn, client, profile["id"])
+            try:
+                res = svc.sync(
+                    progress_callback=lambda pct, msg: self.parent.after(
+                        0, lambda p=pct, m=msg: self._on_sync_progress(p, m)
+                    )
+                )
+                self.parent.after(0, lambda: self._on_sync_done(res))
+            except (SyncClientError, Exception) as exc:
+                self.parent.after(0, lambda err=str(exc): self._on_sync_error(err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_sync_progress(self, pct: int, msg: str) -> None:
+        self.sync_progress["value"] = pct
+        self.status_lbl.config(text=msg)
+
+    def _on_sync_done(self, res: Any) -> None:
+        self.btn_sync.config(state="normal")
+        self.sync_progress["value"] = 100
+        self._update_sync_status_label()
+        self._load_items()
+        messagebox.showinfo(
+            "Sinkronisasi Selesai",
+            f"Push: {res.pushed_items} barang, {res.pushed_transactions} transaksi\n"
+            f"Pull: {res.pulled_items} barang, {res.pulled_transactions} transaksi",
+            parent=self.parent,
+        )
+
+    def _on_sync_error(self, err: str) -> None:
+        self.btn_sync.config(state="normal")
+        self._update_sync_status_label()
+        messagebox.showerror("Sinkronisasi Gagal", err, parent=self.parent)

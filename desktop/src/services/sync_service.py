@@ -1,0 +1,245 @@
+"""Offline-first synchronization engine between local SQLite and Laravel API."""
+
+import sqlite3
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
+
+from src.db.profile_repo import get_profile_by_id, update_profile_sync_state
+from src.services.sync_client import SyncClient
+
+ProgressCallback = Callable[[int, str], None]
+
+
+@dataclass
+class SyncResult:
+    pushed_items: int = 0
+    pushed_transactions: int = 0
+    pulled_items: int = 0
+    pulled_transactions: int = 0
+    server_time: Optional[str] = None
+
+
+class SyncService:
+    """Coordinates batched Push -> Pull synchronization with real progress reporting."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        client: SyncClient,
+        profile_id: int,
+        batch_size: int = 50,
+    ) -> None:
+        self.conn = conn
+        self.client = client
+        self.profile_id = profile_id
+        self.batch_size = max(1, min(batch_size, 100))
+
+    def sync(self, progress_callback: Optional[ProgressCallback] = None) -> SyncResult:
+        """Execute full Push -> Pull sync and return summary counts."""
+        result = SyncResult()
+        self._report(progress_callback, 0, "Menyiapkan data sinkronisasi...")
+
+        pending_items = self._get_pending_items()
+        pending_trans = self._get_pending_transactions()
+
+        item_batches = self._chunk(pending_items, self.batch_size)
+        trans_batches = self._chunk(pending_trans, self.batch_size)
+        total_push_batches = len(item_batches) + len(trans_batches)
+        done_push = 0
+
+        # 1. Push Items first (so item_uuid exists on server before transactions)
+        for batch in item_batches:
+            resp = self.client.push_batch(items=batch)
+            synced_uuids = resp.get("synced_item_uuids", [])
+            self._mark_synced("items", synced_uuids)
+            result.pushed_items += len(synced_uuids)
+            done_push += 1
+            pct = int((done_push / max(1, total_push_batches)) * 50)
+            self._report(progress_callback, pct, f"Mengirim barang ({done_push}/{total_push_batches})...")
+
+        # 2. Push Transactions
+        for batch in trans_batches:
+            resp = self.client.push_batch(transactions=batch)
+            synced_uuids = resp.get("synced_transaction_uuids", [])
+            self._mark_synced("transactions", synced_uuids)
+            result.pushed_transactions += len(synced_uuids)
+            done_push += 1
+            pct = int((done_push / max(1, total_push_batches)) * 50)
+            self._report(progress_callback, pct, f"Mengirim transaksi ({done_push}/{total_push_batches})...")
+
+        if total_push_batches == 0:
+            self._report(progress_callback, 50, "Tidak ada data lokal baru. Mengambil pembaruan...")
+        else:
+            self._report(progress_callback, 50, "Mengambil pembaruan dari server...")
+
+        # 3. Pull from server
+        profile = get_profile_by_id(self.conn, self.profile_id)
+        since = profile["last_sync_at"] if profile else None
+        page = 1
+        server_time: Optional[str] = None
+
+        while True:
+            pull_resp = self.client.pull_page(
+                since=since,
+                items_page=page,
+                transactions_page=page,
+                per_page=self.batch_size,
+            )
+            server_items = pull_resp.get("items", [])
+            server_trans = pull_resp.get("transactions", [])
+            server_time = pull_resp.get("server_time") or server_time
+
+            applied_items, applied_trans = self._apply_pulled_batch(server_items, server_trans)
+            result.pulled_items += applied_items
+            result.pulled_transactions += applied_trans
+
+            has_more = bool(pull_resp.get("has_more", False))
+            pct = 90 if has_more else 95
+            self._report(progress_callback, pct, f"Mengunduh halaman {page}...")
+            if not has_more:
+                break
+            page += 1
+
+        if server_time:
+            update_profile_sync_state(self.conn, self.profile_id, last_sync_at=server_time)
+            result.server_time = server_time
+
+        self._report(progress_callback, 100, "Sinkronisasi selesai.")
+        return result
+
+    def _get_pending_items(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT uuid, type, code, name, unit, notes, updated_at
+            FROM items
+            WHERE sync_status = 'pending'
+            ORDER BY id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def _get_pending_transactions(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT t.uuid, i.uuid AS item_uuid, t.date, t.description,
+                   t.distribution, t.exp, t.batch_no, t.notes,
+                   t.in_qty, t.out_qty, t.updated_at
+            FROM transactions t
+            JOIN items i ON i.id = t.item_id
+            WHERE t.sync_status = 'pending'
+            ORDER BY t.id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def _mark_synced(self, table_name: str, uuids: List[str]) -> None:
+        if not uuids:
+            return
+        placeholders = ",".join("?" for _ in uuids)
+        with self.conn:
+            self.conn.execute(
+                f"UPDATE {table_name} SET sync_status = 'synced' WHERE uuid IN ({placeholders})",
+                tuple(uuids),
+            )
+
+    def _apply_pulled_batch(
+        self,
+        items: List[Dict[str, Any]],
+        transactions: List[Dict[str, Any]],
+    ) -> tuple[int, int]:
+        applied_items = 0
+        applied_trans = 0
+
+        with self.conn:
+            for item in items:
+                existing = self.conn.execute(
+                    "SELECT id, updated_at FROM items WHERE uuid = ?",
+                    (item["uuid"],),
+                ).fetchone()
+
+                if not existing:
+                    self.conn.execute(
+                        """
+                        INSERT INTO items (type, code, name, unit, notes, uuid, sync_status, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'synced', ?)
+                        """,
+                        (
+                            item["type"],
+                            item.get("code"),
+                            item["name"],
+                            item.get("unit"),
+                            item.get("notes"),
+                            item["uuid"],
+                            item["updated_at"],
+                        ),
+                    )
+                    applied_items += 1
+                elif str(item["updated_at"]) > str(existing["updated_at"] or ""):
+                    self.conn.execute(
+                        """
+                        UPDATE items
+                        SET type = ?, code = ?, name = ?, unit = ?, notes = ?,
+                            sync_status = 'synced', updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            item["type"],
+                            item.get("code"),
+                            item["name"],
+                            item.get("unit"),
+                            item.get("notes"),
+                            item["updated_at"],
+                            existing["id"],
+                        ),
+                    )
+                    applied_items += 1
+
+            for tr in transactions:
+                exists = self.conn.execute(
+                    "SELECT 1 FROM transactions WHERE uuid = ?",
+                    (tr["uuid"],),
+                ).fetchone()
+                if exists:
+                    continue
+
+                item_row = self.conn.execute(
+                    "SELECT id FROM items WHERE uuid = ?",
+                    (tr["item_uuid"],),
+                ).fetchone()
+                if not item_row:
+                    continue
+
+                self.conn.execute(
+                    """
+                    INSERT INTO transactions (
+                        item_id, date, description, distribution, exp, batch_no,
+                        notes, in_qty, out_qty, uuid, sync_status, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?)
+                    """,
+                    (
+                        item_row["id"],
+                        tr["date"],
+                        tr["description"],
+                        tr.get("distribution"),
+                        tr.get("exp"),
+                        tr.get("batch_no"),
+                        tr.get("notes"),
+                        float(tr.get("in_qty", 0.0)),
+                        float(tr.get("out_qty", 0.0)),
+                        tr["uuid"],
+                        tr["updated_at"],
+                    ),
+                )
+                applied_trans += 1
+
+        return applied_items, applied_trans
+
+    @staticmethod
+    def _chunk(data: List[Dict[str, Any]], size: int) -> List[List[Dict[str, Any]]]:
+        return [data[i : i + size] for i in range(0, len(data), size)]
+
+    @staticmethod
+    def _report(cb: Optional[ProgressCallback], pct: int, msg: str) -> None:
+        if cb:
+            cb(pct, msg)
