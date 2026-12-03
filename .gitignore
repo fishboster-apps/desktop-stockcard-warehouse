@@ -18,6 +18,7 @@ build/
 api/vendor/
 api/node_modules/
 api/.env
+api/.env.public
 api/.phpunit.result.cache
 api/public/hot
 api/public/storage

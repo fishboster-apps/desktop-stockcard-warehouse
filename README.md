@@ -34,6 +34,10 @@ stockCard/
    ```powershell
    python -m pytest -q
    ```
+5. Build file `.exe` (output di `desktop/dist/KartuStok.exe`):
+   ```powershell
+   python -m PyInstaller KartuStok.spec --clean --noconfirm
+   ```
 
 ---
 
@@ -62,3 +66,4 @@ stockCard/
 - [Phase 2.1 — Skema Lokal & Profil Koneksi](docs/TODOLIST-PHASE-2-1.md)
 - [Phase 2.2 — Backend Laravel API](docs/TODOLIST-PHASE-2-2.md)
 - [Phase 2.3 — Client Sync Engine & UI](docs/TODOLIST-PHASE-2-3.md)
+- [Phase 2.4 — Build `.exe` & Deploy Hostinger](docs/TODOLIST-PHASE-2-4.md)

@@ -21,6 +21,7 @@ Target fase ini adalah membangun backend **Laravel API** yang ringan, aman, dan 
   - Validasi `warehouse`, `warehouse_key`, `username`, `password`.
   - Cek `warehouse_key` dengan `Hash::check`.
   - Buat user baru terikat ke `warehouse_id` dan kembalikan `access_token` (Sanctum).
+  - [x] **Auto-Create Warehouse:** Jika `warehouse` belum ada saat register (dan `X-Address-Key` valid), buat warehouse baru otomatis dengan `warehouse_key` hashed.
 - [x] `POST /api/v1/auth/login`:
   - Validasi `warehouse`, `warehouse_key`, `username`, `password`.
   - Kembalikan `access_token` (Sanctum) dan info `warehouse`.

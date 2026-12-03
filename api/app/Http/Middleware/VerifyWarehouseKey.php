@@ -22,7 +22,19 @@ class VerifyWarehouseKey
         }
 
         $warehouse = Warehouse::where('code', $warehouseCode)->first();
-        if (! $warehouse || ! Hash::check($warehouseKey, $warehouse->warehouse_key)) {
+        if (! $warehouse) {
+            if ($request->is('api/v1/auth/register')) {
+                $warehouse = Warehouse::create([
+                    'code' => $warehouseCode,
+                    'warehouse_key' => Hash::make($warehouseKey),
+                    'name' => $warehouseCode,
+                ]);
+            } else {
+                return response()->json([
+                    'message' => 'Invalid warehouse or warehouse key.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+        } elseif (! Hash::check($warehouseKey, $warehouse->warehouse_key)) {
             return response()->json([
                 'message' => 'Invalid warehouse or warehouse key.',
             ], Response::HTTP_FORBIDDEN);

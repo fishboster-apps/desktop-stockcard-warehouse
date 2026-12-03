@@ -104,4 +104,29 @@ class AuthTest extends TestCase
             ])
             ->assertCreated();
     }
+
+    public function test_register_auto_creates_new_warehouse_and_validates_key_for_subsequent_users(): void
+    {
+        $this->withHeader('X-Address-Key', $this->addressKey)
+            ->postJson('/api/v1/auth/register', [
+                'warehouse' => 'WH-AUTO',
+                'warehouse_key' => 'auto-secret',
+                'username' => 'owner',
+                'password' => 'secret123',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('warehouse.code', 'WH-AUTO');
+
+        $this->assertDatabaseHas('warehouses', ['code' => 'WH-AUTO']);
+
+        // Second user with wrong warehouse_key -> 403
+        $this->withHeader('X-Address-Key', $this->addressKey)
+            ->postJson('/api/v1/auth/register', [
+                'warehouse' => 'WH-AUTO',
+                'warehouse_key' => 'wrong-secret',
+                'username' => 'staff',
+                'password' => 'secret123',
+            ])
+            ->assertStatus(403);
+    }
 }
