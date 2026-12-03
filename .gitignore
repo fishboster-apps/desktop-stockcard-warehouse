@@ -1,0 +1,24 @@
+# Python / Desktop
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.db-*
+*.db.backup_*
+*.db.*.bak
+*.sqlite
+*.sqlite3
+dist/
+build/
+*.spec
+.pytest_cache/
+
+# Laravel / API
+api/vendor/
+api/node_modules/
+api/.env
+api/.phpunit.result.cache
+api/public/hot
+api/public/storage
+api/storage/*.key

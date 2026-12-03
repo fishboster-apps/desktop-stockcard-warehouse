@@ -1,0 +1,1048 @@
+"""Main application window for Stock Card desktop application.
+
+Refined with searchAgent-style prominent searchbar and symmetrical 2-row headers.
+"""
+
+import math
+import os
+import subprocess
+import sys
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from typing import Any, Dict, List, Optional
+
+from src.config import get_app_data_dir, get_resource_path
+from src.services.item_service import ItemService
+from src.services.trans_service import TransactionService
+from src.services.report_service import ReportService
+from src.services.backup_service import backup_database
+from src.ui.export_dialog import ExportDialog
+from src.ui.helpers import (
+    FONT_TITLE,
+    FONT_SUBTITLE,
+    FONT_BODY,
+    FONT_BODY_BOLD,
+    apply_custom_styles,
+    format_date_id,
+    format_number_id,
+)
+from src.ui.item_dialog import ItemDialog, confirm_delete_item
+from src.ui.trans_dialog import (
+    TransactionDialog,
+    EditTransactionDialog,
+    confirm_delete_transaction,
+    confirm_delete_transactions,
+)
+from src.ui.bulk_trans_dialog import BulkTransactionDialog
+
+SEARCH_PLACEHOLDER = "🔍  Cari kode atau nama item..."
+
+
+class MainWindow(ttk.Frame):
+    """Main application dashboard containing item tabs, master list, and transactions."""
+
+    def __init__(
+        self,
+        parent: tk.Tk,
+        item_service: ItemService,
+        trans_service: TransactionService,
+        report_service: Optional[ReportService] = None,
+    ):
+        super().__init__(parent)
+        self.parent = parent
+        self.item_service = item_service
+        self.trans_service = trans_service
+        self.report_service = report_service or ReportService(conn=self.item_service._get_conn())
+
+        # State
+        self.active_tab: str = "FINISHED_GOODS"  # 'FINISHED_GOODS' or 'RAW_MATERIAL'
+        self.selected_item_id: Optional[int] = None
+        self.selected_item: Optional[Dict[str, Any]] = None
+        self.items_cache: List[Dict[str, Any]] = []
+        self._is_placeholder_active = False
+
+        # Pagination State for Transactions Table
+        self.trans_page_size: int = 100
+        self.trans_current_page: int = 1
+        self.trans_total_pages: int = 1
+        self._all_item_trans: List[Dict[str, Any]] = []
+
+        self._init_window()
+        apply_custom_styles(self.parent)
+        self._build_ui()
+        self.reload_items()
+
+    def _init_window(self) -> None:
+        self.parent.title("Kartu Stok")
+        self.parent.geometry("1180x680")
+        self.parent.minsize(980, 560)
+        self.pack(fill="both", expand=True)
+
+        icon_file = get_resource_path("docs/app_icon.ico")
+        if icon_file.exists():
+            try:
+                self.parent.iconbitmap(str(icon_file))
+            except Exception:
+                pass
+
+    def _build_ui(self) -> None:
+        # ----------------------------------------------------------------------
+        # 1. Top Application Bar (Branding & Segmented Tabs)
+        # ----------------------------------------------------------------------
+        top_bar = ttk.Frame(self, padding=(18, 14, 18, 10))
+        top_bar.pack(fill="x")
+
+        # Brand Title
+        brand_frame = ttk.Frame(top_bar)
+        brand_frame.pack(side="left")
+
+        app_title = ttk.Label(brand_frame, text="Kartu Stok", font=FONT_TITLE)
+        app_title.pack(side="left", anchor="w")
+
+        app_subtitle = ttk.Label(
+            brand_frame,
+            text="  |  Pencatatan & Mutasi Barang",
+            font=FONT_BODY,
+            foreground="#666666",
+        )
+        app_subtitle.pack(side="left", anchor="w")
+
+        # Segmented Tab Buttons (Clean, 10 pt bold/normal, distinct active state)
+        tab_frame = ttk.Frame(top_bar)
+        tab_frame.pack(side="right")
+
+        self.btn_tab_finished = ttk.Button(
+            tab_frame,
+            text="● Produk Jadi",
+            style="TabActive.TButton",
+            command=lambda: self._switch_tab("FINISHED_GOODS"),
+        )
+        self.btn_tab_finished.pack(side="left", padx=(0, 4))
+
+        self.btn_tab_raw = ttk.Button(
+            tab_frame,
+            text="Bahan Baku",
+            style="TabInactive.TButton",
+            command=lambda: self._switch_tab("RAW_MATERIAL"),
+        )
+        self.btn_tab_raw.pack(side="left")
+
+        # Horizontal separator under top bar
+        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=16, pady=(0, 10))
+
+        # ----------------------------------------------------------------------
+        # 2. Main Workspace (PanedWindow: Left = Items, Right = Transactions)
+        # ----------------------------------------------------------------------
+        workspace = ttk.PanedWindow(self, orient="horizontal")
+        workspace.pack(fill="both", expand=True, padx=16, pady=(0, 6))
+
+        # 2A. Left Pane: Master Items Table & Actions (~38% width)
+        left_pane = ttk.Frame(workspace, padding=(0, 0, 8, 0))
+        workspace.add(left_pane, weight=2)
+        self._build_left_pane(left_pane)
+
+        # 2B. Right Pane: Transactions & Actions (~62% width)
+        right_pane = ttk.Frame(workspace, padding=(8, 0, 0, 0))
+        workspace.add(right_pane, weight=3)
+        self._build_right_pane(right_pane)
+
+        # Horizontal separator above bottom bar
+        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=16, pady=(6, 0))
+
+        # ----------------------------------------------------------------------
+        # 3. Bottom Action Bar & Status
+        # ----------------------------------------------------------------------
+        bottom_bar = ttk.Frame(self, padding=(18, 8, 18, 10))
+        bottom_bar.pack(fill="x", side="bottom")
+        self._build_bottom_bar(bottom_bar)
+
+    def _build_left_pane(self, parent: ttk.Frame) -> None:
+        # Header Container (Identical vertical metrics to right pane)
+        header_frame = ttk.Frame(parent)
+        header_frame.pack(fill="x", pady=(0, 10))
+
+        # Row 1: Prominent Search Entry (Exact height 34px, matching right action buttons)
+        row1 = ttk.Frame(header_frame, height=34)
+        row1.pack(fill="x")
+        row1.pack_propagate(False)
+
+        self.search_var = tk.StringVar(value="")
+        self.search_var.trace_add("write", lambda *args: self._on_search_text_changed())
+
+        self.search_entry = ttk.Entry(
+            row1,
+            textvariable=self.search_var,
+            style="Search.TEntry",
+            font=FONT_BODY,
+        )
+        self.search_entry.pack(fill="both", expand=True)
+
+        # Bind focus events for intelligent placeholder
+        self.search_entry.bind("<FocusIn>", self._on_search_focus_in)
+        self.search_entry.bind("<FocusOut>", self._on_search_focus_out)
+        self._apply_placeholder()
+
+        # Row 2: Subtitle status directly under search bar (Exact height 20px)
+        row2 = ttk.Frame(header_frame, height=20)
+        row2.pack(fill="x", pady=(6, 0))
+        row2.pack_propagate(False)
+
+        self.left_sub_lbl = ttk.Label(
+            row2,
+            text="Kategori: Produk Jadi  •  Total: 0 item",
+            font=FONT_BODY,
+            foreground="#666666",
+        )
+        self.left_sub_lbl.pack(side="left", anchor="w")
+
+        # Master Items Treeview Table
+        tree_frame = ttk.Frame(parent)
+        tree_frame.pack(fill="both", expand=True)
+
+        columns = ("code", "name", "unit", "notes", "balance")
+        self.items_tree = ttk.Treeview(
+            tree_frame,
+            columns=columns,
+            show="headings",
+            selectmode="browse",
+        )
+
+        self.items_tree.heading("code", text="Kode", anchor="w")
+        self.items_tree.heading("name", text="Nama Item", anchor="w")
+        self.items_tree.heading("unit", text="Satuan", anchor="center")
+        self.items_tree.heading("notes", text="Catatan", anchor="w")
+        self.items_tree.heading("balance", text="Sisa Stok", anchor="e")
+
+        self.items_tree.column("code", width=75, minwidth=60, stretch=False)
+        self.items_tree.column("name", width=160, minwidth=110, stretch=True)
+        self.items_tree.column("unit", width=65, minwidth=50, stretch=False, anchor="center")
+        self.items_tree.column("notes", width=120, minwidth=80, stretch=True)
+        self.items_tree.column("balance", width=85, minwidth=70, stretch=False, anchor="e")
+
+        # Negative balance tag
+        self.items_tree.tag_configure("negative", foreground="#D32F2F")
+
+        # Vertical Scrollbar
+        v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.items_tree.yview)
+        self.items_tree.configure(yscrollcommand=v_scroll.set)
+
+        self.items_tree.pack(side="left", fill="both", expand=True)
+        v_scroll.pack(side="right", fill="y")
+
+        self.items_tree.bind("<<TreeviewSelect>>", self._on_item_selected)
+        self.items_tree.bind("<Double-1>", lambda e: self._on_edit_item())
+
+        # Action Buttons below Items table
+        item_btn_frame = ttk.Frame(parent, padding=(0, 8, 0, 0))
+        item_btn_frame.pack(fill="x")
+
+        self.add_item_btn = ttk.Button(
+            item_btn_frame,
+            text="+ Tambah Item",
+            style="Action.TButton",
+            command=self._on_add_item,
+        )
+        self.add_item_btn.pack(side="left", padx=(0, 6))
+
+        self.edit_item_btn = ttk.Button(
+            item_btn_frame,
+            text="✏ Ubah",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_edit_item,
+        )
+        self.edit_item_btn.pack(side="left", padx=(0, 6))
+
+        self.del_item_btn = ttk.Button(
+            item_btn_frame,
+            text="🗑 Hapus",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_delete_item,
+        )
+        self.del_item_btn.pack(side="left")
+
+    def _build_right_pane(self, parent: ttk.Frame) -> None:
+        # Header Container (Identical vertical metrics to left pane)
+        header_frame = ttk.Frame(parent)
+        header_frame.pack(fill="x", pady=(0, 10))
+
+        # Row 1: Item Title on left + Action Buttons on right (Exact height 34px)
+        row1 = ttk.Frame(header_frame, height=34)
+        row1.pack(fill="x")
+        row1.pack_propagate(False)
+
+        self.item_info_lbl = ttk.Label(
+            row1,
+            text="Riwayat Transaksi",
+            font=FONT_SUBTITLE,
+        )
+        self.item_info_lbl.pack(side="left", anchor="w")
+
+        action_btn_box = ttk.Frame(row1)
+        action_btn_box.pack(side="right", fill="y", anchor="e")
+
+        # Single transaction buttons (🟢 Masuk / 🔴 Keluar)
+        self.btn_in = ttk.Button(
+            action_btn_box,
+            text="Masuk (1)",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_record_in,
+        )
+        self.btn_in.pack(side="left", fill="y", padx=(0, 6))
+
+        self.btn_out = ttk.Button(
+            action_btn_box,
+            text="Keluar (1)",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_record_out,
+        )
+        self.btn_out.pack(side="left", fill="y", padx=(0, 8))
+
+        # Visual separator between Single and Bulk transactions
+        ttk.Separator(action_btn_box, orient="vertical").pack(side="left", fill="y", padx=(0, 8), pady=2)
+
+        # Bulk transaction buttons
+        ttk.Label(action_btn_box, text="Massal:", font=FONT_BODY_BOLD).pack(side="left", padx=(0, 6))
+
+        self.btn_bulk_in = ttk.Button(
+            action_btn_box,
+            text="Masuk",
+            style="Action.TButton",
+            command=self._on_bulk_input_in,
+        )
+        self.btn_bulk_in.pack(side="left", fill="y", padx=(0, 6))
+
+        self.btn_bulk_out = ttk.Button(
+            action_btn_box,
+            text="Keluar",
+            style="Action.TButton",
+            command=self._on_bulk_input_out,
+        )
+        self.btn_bulk_out.pack(side="left", fill="y")
+
+        # Compatibility alias for tests and legacy callers
+        self.btn_bulk = self.btn_bulk_in
+
+        # Row 2: Subtitle text matching left pane's subtitle baseline (Exact height 20px)
+        row2 = ttk.Frame(header_frame, height=20)
+        row2.pack(fill="x", pady=(6, 0))
+        row2.pack_propagate(False)
+
+        self.item_sub_lbl = ttk.Label(
+            row2,
+            text="Pilih item di sebelah kiri untuk melihat riwayat mutasi.",
+            font=FONT_BODY,
+            foreground="#666666",
+        )
+        self.item_sub_lbl.pack(side="left", anchor="w")
+
+        # Transactions Treeview Table
+        tree_frame = ttk.Frame(parent)
+        tree_frame.pack(fill="both", expand=True)
+
+        columns = ("date", "desc", "dist", "batch", "in", "out", "balance", "notes")
+        self.trans_tree = ttk.Treeview(
+            tree_frame,
+            columns=columns,
+            show="headings",
+            selectmode="extended",
+        )
+
+        self.trans_tree.heading("date", text="Tanggal", anchor="center")
+        self.trans_tree.heading("desc", text="Keterangan", anchor="w")
+        self.trans_tree.heading("dist", text="Distribusi", anchor="w")
+        self.trans_tree.heading("batch", text="No. Batch", anchor="w")
+        self.trans_tree.heading("in", text="Masuk", anchor="e")
+        self.trans_tree.heading("out", text="Keluar", anchor="e")
+        self.trans_tree.heading("balance", text="Sisa", anchor="e")
+        self.trans_tree.heading("notes", text="Catatan", anchor="w")
+
+        self.trans_tree.column("date", width=85, minwidth=75, stretch=False, anchor="center")
+        self.trans_tree.column("desc", width=140, minwidth=100, stretch=True)
+        self.trans_tree.column("dist", width=100, minwidth=80, stretch=True)
+        self.trans_tree.column("batch", width=80, minwidth=60, stretch=False)
+        self.trans_tree.column("in", width=75, minwidth=55, stretch=False, anchor="e")
+        self.trans_tree.column("out", width=75, minwidth=55, stretch=False, anchor="e")
+        self.trans_tree.column("balance", width=80, minwidth=65, stretch=False, anchor="e")
+        self.trans_tree.column("notes", width=110, minwidth=70, stretch=True)
+
+        self.trans_tree.tag_configure("negative", foreground="#D32F2F")
+
+        # Scrollbars
+        v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.trans_tree.yview)
+        self.trans_tree.configure(yscrollcommand=v_scroll.set)
+
+        self.trans_tree.pack(side="left", fill="both", expand=True)
+        v_scroll.pack(side="right", fill="y")
+
+        self.trans_tree.bind("<<TreeviewSelect>>", self._on_trans_selected)
+        self.trans_tree.bind("<Double-1>", lambda e: self._on_edit_trans())
+        self.trans_tree.bind("<Control-a>", self._on_select_all_trans)
+        self.trans_tree.bind("<Control-A>", self._on_select_all_trans)
+        self.trans_tree.bind("<Delete>", self._on_tree_delete_key)
+
+        # Action Buttons below Transactions table
+        trans_btn_frame = ttk.Frame(parent, padding=(0, 8, 0, 0))
+        trans_btn_frame.pack(fill="x")
+
+        self.edit_trans_btn = ttk.Button(
+            trans_btn_frame,
+            text="✏ Ubah Transaksi",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_edit_trans,
+        )
+        self.edit_trans_btn.pack(side="left", padx=(0, 6))
+
+        self.del_trans_btn = ttk.Button(
+            trans_btn_frame,
+            text="🗑 Hapus Transaksi",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_delete_trans,
+        )
+        self.del_trans_btn.pack(side="left", padx=(0, 6))
+
+        self.btn_select_all = ttk.Button(
+            trans_btn_frame,
+            text="Pilih Semua",
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_select_all_trans,
+        )
+        self.btn_select_all.pack(side="left")
+
+        # Right side: Pagination controls (exact same height and style as action buttons)
+        self.page_frame = ttk.Frame(trans_btn_frame)
+        self.page_frame.pack(side="right")
+
+        self.btn_page_first = ttk.Button(
+            self.page_frame,
+            text="<<",
+            width=3,
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_trans_first_page,
+        )
+        self.btn_page_first.pack(side="left", padx=(0, 2))
+
+        self.btn_page_prev = ttk.Button(
+            self.page_frame,
+            text="<",
+            width=3,
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_trans_prev_page,
+        )
+        self.btn_page_prev.pack(side="left", padx=(0, 4))
+
+        self.page_indicator_lbl = ttk.Label(
+            self.page_frame,
+            text="1 / 1",
+            font=FONT_BODY,
+            anchor="center",
+            width=8,
+        )
+        self.page_indicator_lbl.pack(side="left", padx=(0, 4))
+
+        self.btn_page_next = ttk.Button(
+            self.page_frame,
+            text=">",
+            width=3,
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_trans_next_page,
+        )
+        self.btn_page_next.pack(side="left", padx=(0, 2))
+
+        self.btn_page_last = ttk.Button(
+            self.page_frame,
+            text=">>",
+            width=3,
+            style="Action.TButton",
+            state="disabled",
+            command=self._on_trans_last_page,
+        )
+        self.btn_page_last.pack(side="left")
+
+    def _build_bottom_bar(self, parent: ttk.Frame) -> None:
+        self.status_lbl = ttk.Label(parent, text="Siap", font=FONT_BODY, foreground="#666666")
+        self.status_lbl.pack(side="left")
+
+        # Right side system tools (Clean, 10 pt buttons)
+        sys_btn_box = ttk.Frame(parent)
+        sys_btn_box.pack(side="right")
+
+        self.btn_dashboard = ttk.Button(
+            sys_btn_box,
+            text="📊 Dashboard Analisis",
+            style="Action.TButton",
+            command=self._on_dashboard_click,
+        )
+        self.btn_dashboard.pack(side="left", padx=(0, 6))
+
+        folder_btn = ttk.Button(
+            sys_btn_box,
+            text="📂 Buka Folder Data",
+            style="Action.TButton",
+            command=self._open_data_folder,
+        )
+        folder_btn.pack(side="left", padx=(0, 6))
+
+        export_btn = ttk.Button(
+            sys_btn_box,
+            text="📊 Cetak / Ekspor Kartu Stok",
+            style="Action.TButton",
+            command=self._on_export_click,
+        )
+        export_btn.pack(side="left", padx=(0, 6))
+
+        backup_btn = ttk.Button(
+            sys_btn_box,
+            text="💾 Backup Database",
+            style="Action.TButton",
+            command=self._on_backup_click,
+        )
+        backup_btn.pack(side="left")
+
+    # --------------------------------------------------------------------------
+    # Search Placeholder Handling
+    # --------------------------------------------------------------------------
+    def _apply_placeholder(self) -> None:
+        if not self.search_var.get().strip():
+            self._is_placeholder_active = True
+            self.search_entry.delete(0, tk.END)
+            self.search_entry.insert(0, SEARCH_PLACEHOLDER)
+            self.search_entry.config(foreground="#888888")
+
+    def _on_search_focus_in(self, event=None) -> None:
+        if self._is_placeholder_active or self.search_entry.get() == SEARCH_PLACEHOLDER:
+            self._is_placeholder_active = False
+            self.search_entry.delete(0, tk.END)
+            self.search_entry.config(foreground="#000000")
+
+    def _on_search_focus_out(self, event=None) -> None:
+        if not self.search_entry.get().strip():
+            self._apply_placeholder()
+
+    def _on_search_text_changed(self) -> None:
+        raw = self.search_var.get().strip()
+        if raw != SEARCH_PLACEHOLDER:
+            self.search_entry.config(foreground="#000000")
+            self._is_placeholder_active = False
+            self.reload_items()
+
+    def _get_clean_search_query(self) -> str:
+        raw = self.search_var.get().strip() if hasattr(self, "search_var") else ""
+        if raw == SEARCH_PLACEHOLDER or self._is_placeholder_active:
+            return ""
+        return raw
+
+    # --------------------------------------------------------------------------
+    # Tab Switching & Reloading Data
+    # --------------------------------------------------------------------------
+    def _switch_tab(self, tab_type: str) -> None:
+        if self.active_tab == tab_type:
+            return
+        self.active_tab = tab_type
+        self.selected_item_id = None
+        self.selected_item = None
+        self.search_var.set("")
+        self._apply_placeholder()
+
+        # Update Tab Button styles and transaction table heading
+        if tab_type == "FINISHED_GOODS":
+            self.btn_tab_finished.config(style="TabActive.TButton", text="● Produk Jadi")
+            self.btn_tab_raw.config(style="TabInactive.TButton", text="Bahan Baku")
+            self.trans_tree.heading("dist", text="Distribusi")
+        else:
+            self.btn_tab_finished.config(style="TabInactive.TButton", text="Produk Jadi")
+            self.btn_tab_raw.config(style="TabActive.TButton", text="● Bahan Baku")
+            self.trans_tree.heading("dist", text="Exp")
+
+        self.reload_items()
+        self._clear_transactions()
+
+    def reload_items(self, select_id: Optional[int] = None) -> None:
+        """Fetch items of active tab and populate left Treeview."""
+        query = self._get_clean_search_query()
+        self.items_cache = self.item_service.get_items(self.active_tab, search_query=query)
+
+        # Clear existing rows
+        for row in self.items_tree.get_children():
+            self.items_tree.delete(row)
+
+        target_row_id = None
+        for it in self.items_cache:
+            bal = it.get("current_balance", 0.0)
+            tag = "negative" if bal < 0 else ""
+            item_iid = str(it["id"])
+
+            self.items_tree.insert(
+                "",
+                "end",
+                iid=item_iid,
+                values=(
+                    it.get("code") or "-",
+                    it["name"],
+                    it.get("unit") or "-",
+                    it.get("notes") or "-",
+                    format_number_id(bal),
+                ),
+                tags=(tag,) if tag else (),
+            )
+
+            if select_id and it["id"] == select_id:
+                target_row_id = item_iid
+            elif self.selected_item_id and it["id"] == self.selected_item_id:
+                target_row_id = item_iid
+
+        # Update Subtitle under Search Bar
+        tab_name = "Produk Jadi" if self.active_tab == "FINISHED_GOODS" else "Bahan Baku"
+        count_text = f"Kategori: {tab_name}   •   Total: {len(self.items_cache)} item"
+        if query:
+            count_text += f" (hasil: '{query}')"
+        self.left_sub_lbl.config(text=count_text)
+
+        # Update Bulk Input Button state (active if category has at least 1 item)
+        all_cat_items = self.item_service.list_items_by_type(self.active_tab)
+        bulk_state = "normal" if all_cat_items else "disabled"
+        if hasattr(self, "btn_bulk_in"):
+            self.btn_bulk_in.config(state=bulk_state)
+        if hasattr(self, "btn_bulk_out"):
+            self.btn_bulk_out.config(state=bulk_state)
+        if hasattr(self, "btn_bulk"):
+            self.btn_bulk.config(state=bulk_state)
+
+        # Select target row if applicable
+        if target_row_id and self.items_tree.exists(target_row_id):
+            self.items_tree.selection_set(target_row_id)
+            self.items_tree.see(target_row_id)
+            self._load_item_details(int(target_row_id))
+        else:
+            self._disable_item_actions()
+
+    def _on_item_selected(self, event=None) -> None:
+        selected = self.items_tree.selection()
+        if not selected:
+            self._disable_item_actions()
+            return
+
+        item_id = int(selected[0])
+        self._load_item_details(item_id)
+
+    def _load_item_details(self, item_id: int) -> None:
+        is_new_item = self.selected_item_id != item_id
+        self.selected_item_id = item_id
+        self.selected_item = self.item_service.get_item(item_id)
+        if not self.selected_item:
+            self._disable_item_actions()
+            return
+
+        # Enable item and transaction buttons
+        self.edit_item_btn.config(state="normal")
+        self.del_item_btn.config(state="normal")
+        self.btn_in.config(state="normal")
+        self.btn_out.config(state="normal")
+
+        # Update Right Header Title
+        self.item_info_lbl.config(text=self.selected_item["name"])
+
+        # Reload transactions (jump to last page if new item selected)
+        self.reload_transactions(reset_to_last=is_new_item)
+
+    def _disable_item_actions(self) -> None:
+        self.selected_item_id = None
+        self.selected_item = None
+        self.edit_item_btn.config(state="disabled")
+        self.del_item_btn.config(state="disabled")
+        self.btn_in.config(state="disabled")
+        self.btn_out.config(state="disabled")
+        self.item_info_lbl.config(text="Riwayat Transaksi")
+        self.item_sub_lbl.config(text="Pilih item di sebelah kiri untuk melihat riwayat mutasi.")
+        if self.active_tab == "RAW_MATERIAL":
+            self.trans_tree.heading("dist", text="Exp")
+        else:
+            self.trans_tree.heading("dist", text="Distribusi")
+        self._all_item_trans = []
+        self.trans_current_page = 1
+        self.trans_total_pages = 1
+        self._clear_transactions()
+        self._update_pagination_ui()
+
+    def _clear_transactions(self) -> None:
+        for row in self.trans_tree.get_children():
+            self.trans_tree.delete(row)
+        self.edit_trans_btn.config(state="disabled")
+        self.del_trans_btn.config(state="disabled", text="🗑 Hapus Transaksi")
+        if hasattr(self, "btn_select_all"):
+            self.btn_select_all.config(state="disabled", text="Pilih Semua")
+
+    def reload_transactions(self, reset_to_last: bool = False) -> None:
+        """Fetch all transactions with running balances and update pagination."""
+        if not self.selected_item_id or not self.selected_item:
+            self._disable_item_actions()
+            return
+
+        is_raw = self.selected_item.get("type") == "RAW_MATERIAL"
+
+        # Update dynamic column heading: Distribusi for Finished Goods, Exp for Raw Material
+        if is_raw:
+            self.trans_tree.heading("dist", text="Exp")
+        else:
+            self.trans_tree.heading("dist", text="Distribusi")
+
+        self._all_item_trans = self.trans_service.get_all_with_running_balance(self.selected_item_id)
+        total_count = len(self._all_item_trans)
+        self.trans_total_pages = max(1, math.ceil(total_count / self.trans_page_size))
+
+        if reset_to_last:
+            self.trans_current_page = self.trans_total_pages
+        else:
+            self.trans_current_page = min(max(1, self.trans_current_page), self.trans_total_pages)
+
+        # Update header subtitle with Total Mutasi
+        unit_str = self.selected_item.get("unit") or ""
+        code_str = f"Kode: {self.selected_item['code']}" if self.selected_item.get("code") else "Tanpa Kode"
+        bal_str = format_number_id(self.selected_item.get("current_balance", 0.0))
+        self.item_sub_lbl.config(
+            text=f"{code_str}   •   Sisa Stok: {bal_str} {unit_str}   •   Total Mutasi: {format_number_id(total_count)} data"
+        )
+
+        self._render_trans_page()
+
+    def _render_trans_page(self) -> None:
+        """Render transactions slice corresponding to trans_current_page into treeview."""
+        self._clear_transactions()
+        if not self.selected_item_id or not self.selected_item:
+            self._update_pagination_ui()
+            return
+
+        is_raw = self.selected_item.get("type") == "RAW_MATERIAL"
+
+        start_idx = (self.trans_current_page - 1) * self.trans_page_size
+        end_idx = start_idx + self.trans_page_size
+        page_trans = self._all_item_trans[start_idx:end_idx]
+
+        for tr in page_trans:
+            in_val = float(tr["in_qty"])
+            out_val = float(tr["out_qty"])
+            bal_val = float(tr.get("balance", 0.0))
+
+            in_display = format_number_id(in_val) if in_val > 0 else "-"
+            out_display = format_number_id(out_val) if out_val > 0 else "-"
+            bal_display = format_number_id(bal_val)
+            tag = "negative" if bal_val < 0 else ""
+
+            # Use exp for raw materials, distribution for finished goods
+            dist_or_exp_val = tr.get("exp") if is_raw else tr.get("distribution")
+            dist_or_exp_display = dist_or_exp_val or "-"
+
+            self.trans_tree.insert(
+                "",
+                "end",
+                iid=str(tr["id"]),
+                values=(
+                    format_date_id(tr["date"]),
+                    tr["description"],
+                    dist_or_exp_display,
+                    tr.get("batch_no") or "-",
+                    in_display,
+                    out_display,
+                    bal_display,
+                    tr.get("notes") or "-",
+                ),
+                tags=(tag,) if tag else (),
+            )
+
+        self._update_pagination_ui()
+        self._on_trans_selected()
+
+    def _update_pagination_ui(self) -> None:
+        """Update pagination button states and page indicator label."""
+        total_items = len(self._all_item_trans)
+        if total_items == 0 or not self.selected_item_id:
+            self.page_indicator_lbl.config(text="1 / 1")
+            self.btn_page_first.config(state="disabled")
+            self.btn_page_prev.config(state="disabled")
+            self.btn_page_next.config(state="disabled")
+            self.btn_page_last.config(state="disabled")
+            return
+
+        self.page_indicator_lbl.config(text=f"{self.trans_current_page} / {self.trans_total_pages}")
+        self.btn_page_first.config(state="normal" if self.trans_current_page > 1 else "disabled")
+        self.btn_page_prev.config(state="normal" if self.trans_current_page > 1 else "disabled")
+        self.btn_page_next.config(state="normal" if self.trans_current_page < self.trans_total_pages else "disabled")
+        self.btn_page_last.config(state="normal" if self.trans_current_page < self.trans_total_pages else "disabled")
+
+    def _on_trans_first_page(self) -> None:
+        if self.trans_current_page > 1:
+            self.trans_current_page = 1
+            self._render_trans_page()
+
+    def _on_trans_prev_page(self) -> None:
+        if self.trans_current_page > 1:
+            self.trans_current_page -= 1
+            self._render_trans_page()
+
+    def _on_trans_next_page(self) -> None:
+        if self.trans_current_page < self.trans_total_pages:
+            self.trans_current_page += 1
+            self._render_trans_page()
+
+    def _on_trans_last_page(self) -> None:
+        if self.trans_current_page < self.trans_total_pages:
+            self.trans_current_page = self.trans_total_pages
+            self._render_trans_page()
+
+    def _on_trans_selected(self, event=None) -> None:
+        selected = self.trans_tree.selection()
+        count = len(selected)
+        total_in_page = len(self.trans_tree.get_children())
+
+        if count == 0:
+            self.edit_trans_btn.config(state="disabled")
+            self.del_trans_btn.config(state="disabled", text="🗑 Hapus Transaksi")
+        elif count == 1:
+            self.edit_trans_btn.config(state="normal")
+            self.del_trans_btn.config(state="normal", text="🗑 Hapus Transaksi")
+        else:
+            self.edit_trans_btn.config(state="disabled")
+            self.del_trans_btn.config(state="normal", text=f"🗑 Hapus ({count} Transaksi)")
+
+        if hasattr(self, "btn_select_all"):
+            if total_in_page > 0:
+                self.btn_select_all.config(state="normal")
+                if count == total_in_page:
+                    self.btn_select_all.config(text="Batal Pilih")
+                else:
+                    self.btn_select_all.config(text="Pilih Semua")
+            else:
+                self.btn_select_all.config(state="disabled", text="Pilih Semua")
+
+    def _on_select_all_trans(self, event=None) -> Optional[str]:
+        """Toggle select all / deselect all for transactions visible on current page."""
+        children = self.trans_tree.get_children()
+        if not children:
+            return None
+        selected = self.trans_tree.selection()
+        if len(selected) == len(children):
+            self.trans_tree.selection_set(())
+        else:
+            self.trans_tree.selection_set(children)
+        self._on_trans_selected()
+        return "break"
+
+    def _on_tree_delete_key(self, event=None) -> Optional[str]:
+        if self.trans_tree.selection():
+            self._on_delete_trans()
+            return "break"
+        return None
+
+    # --------------------------------------------------------------------------
+    # Master Item Actions (Add, Edit, Delete)
+    # --------------------------------------------------------------------------
+    def _on_add_item(self) -> None:
+        ItemDialog(
+            parent=self.parent,
+            item_service=self.item_service,
+            item_type=self.active_tab,
+            on_success=lambda new_it: self.reload_items(select_id=new_it["id"]),
+        )
+
+    def _on_edit_item(self) -> None:
+        if not self.selected_item:
+            return
+        ItemDialog(
+            parent=self.parent,
+            item_service=self.item_service,
+            item_type=self.active_tab,
+            item_data=self.selected_item,
+            on_success=lambda updated_it: self.reload_items(select_id=updated_it["id"]),
+        )
+
+    def _on_delete_item(self) -> None:
+        if not self.selected_item_id:
+            return
+        confirm_delete_item(
+            parent=self.parent,
+            item_service=self.item_service,
+            item_id=self.selected_item_id,
+            on_deleted=lambda: self.reload_items(),
+        )
+
+    # --------------------------------------------------------------------------
+    # Transactions Actions (Record In, Record Out, Edit, Delete)
+    # --------------------------------------------------------------------------
+    def _on_record_in(self) -> None:
+        if not self.selected_item:
+            return
+        TransactionDialog(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            item=self.selected_item,
+            trans_type="IN",
+            on_success=lambda tid: self._after_trans_change(),
+        )
+
+    def _on_record_out(self) -> None:
+        if not self.selected_item:
+            return
+        TransactionDialog(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            item=self.selected_item,
+            trans_type="OUT",
+            on_success=lambda tid: self._after_trans_change(),
+        )
+
+    def _on_bulk_input_in(self) -> None:
+        self._on_bulk_input(trans_type="IN")
+
+    def _on_bulk_input_out(self) -> None:
+        self._on_bulk_input(trans_type="OUT")
+
+    def _on_bulk_input(self, trans_type: str = "IN") -> None:
+        all_items = self.item_service.list_items_by_type(self.active_tab)
+        if not all_items:
+            cat_label = "Produk Jadi" if self.active_tab == "FINISHED_GOODS" else "Bahan Baku"
+            messagebox.showwarning(
+                "Tidak Ada Item",
+                f"Belum ada item {cat_label} terdaftar. Silakan tambahkan item terlebih dahulu.",
+                parent=self.parent,
+            )
+            return
+
+        BulkTransactionDialog(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            category=self.active_tab,
+            items=all_items,
+            initial_type=trans_type,
+            on_success=lambda created_ids: self._after_bulk_trans_change(created_ids),
+        )
+
+    def _after_bulk_trans_change(self, created_ids: List[int]) -> None:
+        """Called after bulk transactions are successfully saved."""
+        current_id = self.selected_item_id
+        self.reload_items(select_id=current_id)
+        self.status_lbl.config(
+            text=f"Berhasil mencatat {len(created_ids)} transaksi massal.",
+            foreground="#2E7D32",
+        )
+
+    def _on_edit_trans(self) -> None:
+        selected = self.trans_tree.selection()
+        if not selected or len(selected) != 1 or not self.selected_item:
+            return
+        trans_id = int(selected[0])
+        trans_data = self.trans_service.get_transaction(trans_id)
+        if not trans_data:
+            messagebox.showwarning("Peringatan", "Data transaksi tidak ditemukan.", parent=self.parent)
+            return
+
+        EditTransactionDialog(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            item=self.selected_item,
+            trans_data=trans_data,
+            on_success=lambda tid: self._after_trans_change(),
+        )
+
+    def _on_delete_trans(self) -> None:
+        selected = self.trans_tree.selection()
+        if not selected:
+            return
+        trans_ids = [int(iid) for iid in selected]
+        confirm_delete_transactions(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            trans_ids=trans_ids,
+            on_deleted=lambda: self._after_trans_change(),
+        )
+
+    def _after_trans_change(self) -> None:
+        """Called whenever a transaction is added, edited, or deleted."""
+        current_id = self.selected_item_id
+        self.reload_items(select_id=current_id)
+
+    # --------------------------------------------------------------------------
+    # Bottom System Bar Actions
+    # --------------------------------------------------------------------------
+    def _open_data_folder(self) -> None:
+        folder_path = get_app_data_dir()
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(folder_path))
+            else:
+                subprocess.Popen(["xdg-open", str(folder_path)])
+        except Exception as e:
+            messagebox.showerror(
+                "Gagal Membuka Folder",
+                f"Lokasi folder: {folder_path}\nError: {e}",
+                parent=self.parent,
+            )
+
+    def _on_dashboard_click(self) -> None:
+        """Open the business analytics and inventory monitoring dashboard dialog."""
+        from src.ui.dashboard_dialog import DashboardDialog
+
+        DashboardDialog(
+            parent=self.parent,
+            active_category=self.active_tab,
+        )
+
+    def _on_export_click(self) -> None:
+        ExportDialog(
+            parent=self.parent,
+            report_service=self.report_service,
+            selected_item=self.selected_item,
+            active_tab=self.active_tab,
+        )
+
+    def _on_backup_click(self) -> None:
+        target_dir = filedialog.askdirectory(
+            title="Pilih Folder Penyimpanan Backup Database",
+            parent=self.parent,
+        )
+        if not target_dir:
+            return
+
+        try:
+            conn = self.item_service._get_conn()
+            res = backup_database(conn=conn, target_dir=target_dir)
+
+            msg = (
+                "Backup database berhasil dibuat!\n\n"
+                f"• Nama File : {res['file_name']}\n"
+                f"• Lokasi    : {res['folder_path']}\n"
+                f"• Ukuran    : {res['file_size_formatted']}\n\n"
+                "Apakah Anda ingin membuka folder backup sekarang?"
+            )
+            open_folder = messagebox.askyesno(
+                "Backup Berhasil",
+                msg,
+                icon="info",
+                parent=self.parent,
+            )
+            if open_folder:
+                try:
+                    if sys.platform == "win32":
+                        os.startfile(res["folder_path"])
+                    else:
+                        subprocess.Popen(["xdg-open", res["folder_path"]])
+                except Exception as ex:
+                    messagebox.showwarning(
+                        "Peringatan",
+                        f"Gagal membuka folder: {ex}",
+                        parent=self.parent,
+                    )
+        except Exception as e:
+            messagebox.showerror(
+                "Gagal Backup Database",
+                f"Terjadi kesalahan saat membackup database:\n{e}",
+                parent=self.parent,
+            )
