@@ -1,0 +1,9 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Blokir akses langsung ke folder sensitif & file tersembunyi
+    RewriteRule ^(\.git|\.env|desktop|docs|api/\.env|api/storage|api/vendor) - [F,L]
+
+    # Teruskan semua request langsung ke Laravel front controller
+    RewriteRule ^(.*)$ api/public/index.php [L]
+</IfModule>
