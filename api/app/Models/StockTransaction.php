@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class StockTransaction extends Model
+{
+    protected $primaryKey = 'uuid';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $fillable = [
+        'uuid',
+        'warehouse_id',
+        'item_uuid',
+        'date',
+        'description',
+        'distribution',
+        'exp',
+        'batch_no',
+        'notes',
+        'in_qty',
+        'out_qty',
+        'user_id',
+        'created_at',
+        'updated_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'in_qty' => 'float',
+            'out_qty' => 'float',
+        ];
+    }
+}

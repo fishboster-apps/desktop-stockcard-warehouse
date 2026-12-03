@@ -1,0 +1,64 @@
+# StockCard — Aplikasi Kartu Stok (Offline-First & Multi-Warehouse Sync)
+
+Aplikasi kartu stok barang berbasis desktop (**Python + SQLite**) yang berjalan secara **offline-first** sebagai mode utama, serta mendukung sinkronisasi **multi-warehouse** opsional melalui **Laravel API** dengan autentikasi bergaya *Mumble Client* (`address`, `address_key`, `warehouse`, `warehouse_key`, `username`, `password`).
+
+---
+
+## Struktur Repositori
+
+```text
+stockCard/
+├── desktop/   # Aplikasi desktop Python (.exe), SQLite lokal, dan unit tests
+├── api/       # Backend Laravel API (Sanctum, multi-warehouse sync, feature tests)
+└── docs/      # PRD, arsitektur, dan todolist pengembangan per fase
+```
+
+---
+
+## Menjalankan Aplikasi Desktop (`desktop/`)
+
+1. Masuk ke folder `desktop/` dan aktifkan virtual environment:
+   ```powershell
+   cd desktop
+   .venv\Scripts\Activate.ps1
+   ```
+2. Install dependensi (jika belum):
+   ```powershell
+   pip install -r requirements.txt
+   ```
+3. Jalankan aplikasi:
+   ```powershell
+   python main.py
+   ```
+4. Jalankan unit tests:
+   ```powershell
+   python -m pytest -q
+   ```
+
+---
+
+## Menjalankan Backend API (`api/`)
+
+1. Masuk ke folder `api/` dan install dependensi Composer:
+   ```powershell
+   cd api
+   composer install
+   ```
+2. Salin `.env.example` ke `.env`, atur koneksi database (MySQL / SQLite), lalu generate key:
+   ```powershell
+   php artisan key:generate
+   ```
+3. Atur hash `STOCKCARD_ADDRESS_KEY_HASH` di `.env` (dapat dibuat via `php artisan tinker --execute="echo Hash::make('your-key');"`).
+4. Jalankan migrasi dan feature tests:
+   ```powershell
+   php artisan migrate
+   php artisan test
+   ```
+
+---
+
+## Dokumentasi Pengembangan
+- [PRD v2 (Online-Offline First)](docs/PRD-v2.md)
+- [Phase 2.1 — Skema Lokal & Profil Koneksi](docs/TODOLIST-PHASE-2-1.md)
+- [Phase 2.2 — Backend Laravel API](docs/TODOLIST-PHASE-2-2.md)
+- [Phase 2.3 — Client Sync Engine & UI](docs/TODOLIST-PHASE-2-3.md)

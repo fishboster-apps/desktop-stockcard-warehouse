@@ -12,30 +12,30 @@ Target fase ini adalah membangun backend **Laravel API** yang ringan, aman, dan 
   - `stock_transactions` (`uuid` PK, `warehouse_id` FK, `item_uuid` FK, `date`, `description`, `distribution`, `exp`, `batch_no`, `notes`, `in_qty`, `out_qty`, `user_id` FK, `created_at`, `updated_at`)
 
 ## 2. Middleware Keamanan & Rate Limiting
-- [ ] Buat middleware `VerifyAddressKey` (lapis 1): cek header `X-Address-Key` menggunakan `hash_equals` / hash check; langsung tolak (`401/403`) sebelum menyentuh query DB.
-- [ ] Pasang *Rate Limiting* (`throttle:api`, misal 60 req/menit per IP / `address_key`) untuk mitigasi DoS.
-- [ ] Buat middleware/validasi `VerifyWarehouseKey` untuk endpoint auth (`register` & `login`).
+- [x] Buat middleware `VerifyAddressKey` (lapis 1): cek header `X-Address-Key` menggunakan `hash_equals` / hash check; langsung tolak (`401/403`) sebelum menyentuh query DB.
+- [x] Pasang *Rate Limiting* (`throttle:api`, misal 60 req/menit per IP / `address_key`) untuk mitigasi DoS.
+- [x] Buat middleware/validasi `VerifyWarehouseKey` untuk endpoint auth (`register` & `login`).
 
 ## 3. Endpoint Autentikasi (Mumble-Style)
-- [ ] `POST /api/v1/auth/register`:
+- [x] `POST /api/v1/auth/register`:
   - Validasi `warehouse`, `warehouse_key`, `username`, `password`.
   - Cek `warehouse_key` dengan `Hash::check`.
   - Buat user baru terikat ke `warehouse_id` dan kembalikan `access_token` (Sanctum).
-- [ ] `POST /api/v1/auth/login`:
+- [x] `POST /api/v1/auth/login`:
   - Validasi `warehouse`, `warehouse_key`, `username`, `password`.
   - Kembalikan `access_token` (Sanctum) dan info `warehouse`.
 
 ## 4. Endpoint Sinkronisasi (Idempotent Push & Pull)
-- [ ] `POST /api/v1/sync/push` (dilindungi `auth:sanctum` + `VerifyAddressKey`):
+- [x] `POST /api/v1/sync/push` (dilindungi `auth:sanctum` + `VerifyAddressKey`):
   - Batasi ukuran payload (maks 100 item/transaksi per batch).
   - Bungkus proses dalam `DB::transaction(...)`.
   - **Items (Last-Write-Wins):** `upsert` berdasarkan `uuid` hanya jika `updated_at` dari client lebih baru dari server.
   - **Stock Transactions (Append-Only & Idempotent):** `insertOrIgnore` berdasarkan `uuid` sehingga aman terhadap *retry*.
-- [ ] `GET /api/v1/sync/pull` (dilindungi `auth:sanctum` + `VerifyAddressKey`):
+- [x] `GET /api/v1/sync/pull` (dilindungi `auth:sanctum` + `VerifyAddressKey`):
   - Terima parameter `since` (ISO-8601 UTC, opsional untuk *initial pull*) dan `page` / `per_page`.
   - Kembalikan data `items` dan `stock_transactions` milik `warehouse_id` user yang berubah sejak `since`.
 
 ## 5. Testing & Persiapan Deploy Hostinger
-- [ ] Feature test Laravel untuk `register`, `login`, `push` (idempotency & LWW), dan `pull` (initial & incremental).
-- [ ] Uji limit ukuran batch & penolakan `X-Address-Key` / `warehouse_key` yang salah.
+- [x] Feature test Laravel untuk `register`, `login`, `push` (idempotency & LWW), dan `pull` (initial & incremental).
+- [x] Uji limit ukuran batch & penolakan `X-Address-Key` / `warehouse_key` yang salah.
 - [ ] Siapkan panduan singkat deploy ke Shared Hosting Hostinger (upload, `.htaccess` ke `public/`, `php artisan migrate`).

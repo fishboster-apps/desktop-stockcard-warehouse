@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\VerifyAddressKey;
+use App\Http\Middleware\VerifyWarehouseKey;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,7 +15,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias([
+            'address.key' => VerifyAddressKey::class,
+            'warehouse.key' => VerifyWarehouseKey::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
