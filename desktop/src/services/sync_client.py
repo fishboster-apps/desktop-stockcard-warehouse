@@ -22,7 +22,10 @@ class SyncClient:
         access_token: Optional[str] = None,
         timeout: int = 15,
     ) -> None:
-        self.base_url = address.strip().rstrip("/")
+        raw_url = address.strip().rstrip("/")
+        if raw_url and "://" not in raw_url:
+            raw_url = f"https://{raw_url}"
+        self.base_url = raw_url
         self.address_key = address_key
         self.access_token = access_token
         self.timeout = timeout
@@ -89,7 +92,7 @@ class SyncClient:
         if resp.status_code == 422:
             return detail or "Data tidak valid (422)."
         if resp.status_code == 429:
-            return "Terlalu banyak permintaan (429). Coba lagi beberapa saat."
+            return "Server sedang sibuk (429). Data yang sudah terkirim tetap aman; silakan klik Sync lagi beberapa saat untuk melanjutkan sisanya."
         return detail or f"Server mengembalikan error HTTP {resp.status_code}."
 
     def register(

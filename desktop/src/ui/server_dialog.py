@@ -83,8 +83,16 @@ class ServerDialog(tk.Toplevel):
 
         for idx, (label, var, is_secret) in enumerate(fields):
             ttk.Label(right, text=label).grid(row=idx, column=0, sticky="w", pady=4, padx=(0, 8))
-            entry = ttk.Entry(right, textvariable=var, show="*" if is_secret else "", width=38)
+            entry = ttk.Entry(right, textvariable=var, show="*" if is_secret else "", width=34)
             entry.grid(row=idx, column=1, sticky="ew", pady=4)
+            if is_secret:
+                toggle_btn = ttk.Button(
+                    right,
+                    text="👁",
+                    width=3,
+                    command=lambda e=entry: e.config(show="" if e.cget("show") == "*" else "*"),
+                )
+                toggle_btn.grid(row=idx, column=2, padx=(4, 0), pady=4)
 
         right.columnconfigure(1, weight=1)
 

@@ -15,8 +15,11 @@ Route::prefix('v1')->middleware(['address.key', 'throttle:stockcard-api'])->grou
         Route::post('/login', [AuthController::class, 'login']);
     });
 
-    Route::prefix('sync')->middleware('auth:sanctum')->group(function () {
-        Route::post('/push', [SyncController::class, 'push']);
-        Route::get('/pull', [SyncController::class, 'pull']);
-    });
+    Route::prefix('sync')
+        ->middleware(['auth:sanctum', 'throttle:stockcard-sync'])
+        ->withoutMiddleware('throttle:stockcard-api')
+        ->group(function () {
+            Route::post('/push', [SyncController::class, 'push']);
+            Route::get('/pull', [SyncController::class, 'pull']);
+        });
 });

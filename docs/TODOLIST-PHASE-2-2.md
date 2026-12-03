@@ -14,6 +14,7 @@ Target fase ini adalah membangun backend **Laravel API** yang ringan, aman, dan 
 ## 2. Middleware Keamanan & Rate Limiting
 - [x] Buat middleware `VerifyAddressKey` (lapis 1): cek header `X-Address-Key` menggunakan `hash_equals` / hash check; langsung tolak (`401/403`) sebelum menyentuh query DB.
 - [x] Pasang *Rate Limiting* (`throttle:api`, misal 60 req/menit per IP / `address_key`) untuk mitigasi DoS.
+  - [x] Pisahkan limiter `sync` (300 req/menit per `user_id` terautentikasi) agar *initial sync* ribuan data tidak terkena `429` tanpa membuka celah DoS pada endpoint auth.
 - [x] Buat middleware/validasi `VerifyWarehouseKey` untuk endpoint auth (`register` & `login`).
 
 ## 3. Endpoint Autentikasi (Mumble-Style)

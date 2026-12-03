@@ -1,6 +1,7 @@
 """Offline-first synchronization engine between local SQLite and Laravel API."""
 
 import sqlite3
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -27,7 +28,7 @@ class SyncService:
         conn: sqlite3.Connection,
         client: SyncClient,
         profile_id: int,
-        batch_size: int = 50,
+        batch_size: int = 100,
     ) -> None:
         self.conn = conn
         self.client = client
@@ -56,6 +57,7 @@ class SyncService:
             done_push += 1
             pct = int((done_push / max(1, total_push_batches)) * 50)
             self._report(progress_callback, pct, f"Mengirim barang ({done_push}/{total_push_batches})...")
+            time.sleep(0.2)
 
         # 2. Push Transactions
         for batch in trans_batches:
@@ -66,6 +68,7 @@ class SyncService:
             done_push += 1
             pct = int((done_push / max(1, total_push_batches)) * 50)
             self._report(progress_callback, pct, f"Mengirim transaksi ({done_push}/{total_push_batches})...")
+            time.sleep(0.2)
 
         if total_push_batches == 0:
             self._report(progress_callback, 50, "Tidak ada data lokal baru. Mengambil pembaruan...")
