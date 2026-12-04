@@ -140,6 +140,8 @@ def _ensure_sync_columns(conn: sqlite3.Connection, table_name: str) -> None:
             )
         if "updated_at" not in columns:
             conn.execute(f"ALTER TABLE {table_name} ADD COLUMN updated_at TEXT;")
+        if "deleted_at" not in columns:
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN deleted_at TEXT;")
 
         now_utc = datetime.now(timezone.utc).isoformat()
         rows = conn.execute(

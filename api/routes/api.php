@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\SyncController;
+use App\Http\Controllers\Api\V1\WarehouseController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -21,5 +22,14 @@ Route::prefix('v1')->middleware(['address.key', 'throttle:stockcard-api'])->grou
         ->group(function () {
             Route::post('/push', [SyncController::class, 'push']);
             Route::get('/pull', [SyncController::class, 'pull']);
+        });
+
+    Route::prefix('warehouse')
+        ->middleware(['auth:sanctum', 'throttle:stockcard-sync'])
+        ->withoutMiddleware('throttle:stockcard-api')
+        ->group(function () {
+            Route::get('/logs', [WarehouseController::class, 'logs']);
+            Route::get('/trash', [WarehouseController::class, 'trash']);
+            Route::post('/restore', [WarehouseController::class, 'restore']);
         });
 });

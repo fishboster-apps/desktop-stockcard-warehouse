@@ -103,6 +103,14 @@ class ServerDialog(tk.Toplevel):
         ttk.Button(btn_frame, text="Register Akun Baru", command=lambda: self._authenticate(is_register=True)).pack(side="left", padx=(0, 6))
         ttk.Button(btn_frame, text="Tutup", command=self.destroy).pack(side="right")
 
+        tools_frame = ttk.Frame(right)
+        tools_frame.grid(row=len(fields) + 1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        self.btn_trash = ttk.Button(tools_frame, text="🗑 Arsip / Pulihkan Data", command=self._open_trash_dialog)
+        self.btn_trash.pack(side="left", padx=(0, 6))
+        self.btn_logs = ttk.Button(tools_frame, text="📜 Riwayat Aktivitas", command=self._open_logs_dialog)
+        self.btn_logs.pack(side="left")
+        self._update_warehouse_tools_state()
+
     def _load_profiles(self) -> None:
         self.profiles = list_profiles(self.conn)
         self.profile_list.delete(0, tk.END)
@@ -125,6 +133,7 @@ class ServerDialog(tk.Toplevel):
         self.var_warehouse_key.set(p["warehouse_key"])
         self.var_username.set(p["username"])
         self.var_password.set("")
+        self._update_warehouse_tools_state()
 
     def _on_select_profile(self, event=None) -> None:
         sel = self.profile_list.curselection()
@@ -192,4 +201,98 @@ class ServerDialog(tk.Toplevel):
         self._load_profiles()
         if self.on_profile_changed:
             self.on_profile_changed()
+        self._update_warehouse_tools_state()
         messagebox.showinfo("Berhasil", f"Terhubung ke gudang {wh} sebagai {user}.", parent=self)
+
+    def _get_selected_connected_profile(self) -> Optional[Dict[str, Any]]:
+        if self.selected_profile_id is None:
+            return None
+        for p in self.profiles:
+            if p["id"] == self.selected_profile_id and p.get("access_token"):
+                return p
+        return None
+
+    def _update_warehouse_tools_state(self) -> None:
+        state = "normal" if self._get_selected_connected_profile() else "disabled"
+        if hasattr(self, "btn_trash"):
+            self.btn_trash.config(state=state)
+        if hasattr(self, "btn_logs"):
+            self.btn_logs.config(state=state)
+
+    def _open_trash_dialog(self) -> None:
+        profile = self._get_selected_connected_profile()
+        if not profile:
+            return
+        client = SyncClient(profile["address"], profile["address_key"], access_token=profile["access_token"])
+        try:
+            data = client.get_warehouse_trash()
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Memuat Arsip", str(exc), parent=self)
+            return
+
+        win = tk.Toplevel(self)
+        win.title(f"Arsip Data Terhapus — {profile['warehouse']}")
+        win.geometry("560x360")
+        win.transient(self)
+        win.grab_set()
+
+        listbox = tk.Listbox(win, font=("Segoe UI", 9))
+        listbox.pack(fill="both", expand=True, padx=10, pady=(10, 6))
+
+        entries: List[tuple[str, str]] = []
+        for it in data.get("items", []):
+            entries.append(("item", it["uuid"]))
+            listbox.insert(tk.END, f"[Barang] {it.get('code') or '-'} | {it['name']} (hapus: {str(it.get('deleted_at', ''))[:16]})")
+        for tr in data.get("transactions", []):
+            entries.append(("transaction", tr["uuid"]))
+            listbox.insert(tk.END, f"[Transaksi] {tr['date']} | {tr['description']} (hapus: {str(tr.get('deleted_at', ''))[:16]})")
+
+        if not entries:
+            listbox.insert(tk.END, "Tidak ada data terhapus di server.")
+
+        def _restore() -> None:
+            sel = listbox.curselection()
+            if not sel or not entries:
+                return
+            rtype, ruuid = entries[sel[0]]
+            try:
+                client.restore_warehouse_record(rtype, ruuid)
+            except SyncClientError as exc:
+                messagebox.showerror("Gagal Pulihkan", str(exc), parent=win)
+                return
+            messagebox.showinfo("Berhasil", "Data dipulihkan di server. Klik Sync untuk mengunduh ke komputer ini.", parent=win)
+            win.destroy()
+
+        btn_bar = ttk.Frame(win, padding=(10, 0, 10, 10))
+        btn_bar.pack(fill="x")
+        ttk.Button(btn_bar, text="Pulihkan Terpilih", command=_restore).pack(side="left")
+        ttk.Button(btn_bar, text="Tutup", command=win.destroy).pack(side="right")
+
+    def _open_logs_dialog(self) -> None:
+        profile = self._get_selected_connected_profile()
+        if not profile:
+            return
+        client = SyncClient(profile["address"], profile["address_key"], access_token=profile["access_token"])
+        try:
+            data = client.get_warehouse_logs(limit=50)
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Memuat Log", str(exc), parent=self)
+            return
+
+        win = tk.Toplevel(self)
+        win.title(f"Riwayat Aktivitas — {profile['warehouse']}")
+        win.geometry("600x360")
+        win.transient(self)
+        win.grab_set()
+
+        listbox = tk.Listbox(win, font=("Segoe UI", 9))
+        listbox.pack(fill="both", expand=True, padx=10, pady=(10, 6))
+
+        logs = data.get("logs", [])
+        if not logs:
+            listbox.insert(tk.END, "Belum ada riwayat aktivitas.")
+        for lg in logs:
+            ts = str(lg.get("created_at", ""))[:19].replace("T", " ")
+            listbox.insert(tk.END, f"{ts} | {lg.get('username', '-')} | {lg.get('summary', '')}")
+
+        ttk.Button(win, text="Tutup", command=win.destroy).pack(pady=(0, 10))

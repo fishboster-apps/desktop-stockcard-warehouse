@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS items (
     notes TEXT,
     uuid TEXT,
     sync_status TEXT NOT NULL DEFAULT 'pending',
-    updated_at TEXT
+    updated_at TEXT,
+    deleted_at TEXT
 );
 
 -- Partial index for unique item code per type (allows multiple null/empty codes)
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     uuid TEXT,
     sync_status TEXT NOT NULL DEFAULT 'pending',
     updated_at TEXT,
+    deleted_at TEXT,
     FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE,
     CHECK (
         (in_qty > 0 AND out_qty = 0) OR 

@@ -174,3 +174,26 @@ class SyncClient:
             include_auth=True,
             params=params,
         )
+
+    def get_warehouse_logs(self, limit: int = 50) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/api/v1/warehouse/logs",
+            include_auth=True,
+            params={"limit": limit},
+        )
+
+    def get_warehouse_trash(self) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/api/v1/warehouse/trash",
+            include_auth=True,
+        )
+
+    def restore_warehouse_record(self, record_type: str, record_uuid: str) -> Dict[str, Any]:
+        return self._request(
+            "POST",
+            "/api/v1/warehouse/restore",
+            include_auth=True,
+            json_body={"type": record_type, "uuid": record_uuid},
+        )

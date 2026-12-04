@@ -153,8 +153,8 @@ def update_transaction(
         """
         UPDATE transactions
         SET date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?, notes = ?,
-            in_qty = ?, out_qty = ?, updated_at = ?
-        WHERE id = ? AND sync_status = 'pending'
+            in_qty = ?, out_qty = ?, updated_at = ?, sync_status = 'pending'
+        WHERE id = ? AND deleted_at IS NULL
         """,
         (
             clean_date, clean_desc, clean_dist, clean_exp, clean_batch, clean_notes,
@@ -166,36 +166,37 @@ def update_transaction(
 
 
 def delete_transaction(conn: sqlite3.Connection, trans_id: int) -> bool:
-    """Delete a pending transaction by ID (synced transactions are append-only)."""
-    cursor = conn.cursor()
-    cursor.execute(
-        "DELETE FROM transactions WHERE id = ? AND sync_status = 'pending'",
-        (trans_id,),
-    )
-    conn.commit()
-    return cursor.rowcount > 0
+    """Delete a transaction by ID (soft-delete if already synced, physical delete if pending)."""
+    return delete_transactions(conn, [trans_id]) > 0
 
 
 def delete_transactions(conn: sqlite3.Connection, trans_ids: List[int]) -> int:
-    """Delete multiple pending transactions by their IDs in a single atomic transaction.
+    """Delete multiple transactions by their IDs in a single atomic transaction.
 
-    Synced transactions are append-only and will not be deleted.
-    Returns the number of deleted records.
+    Synced transactions are soft-deleted (deleted_at set, sync_status='pending');
+    pending transactions are physically deleted.
     """
     if not trans_ids:
         return 0
     total_deleted = 0
+    now_utc = datetime.now(timezone.utc).isoformat()
     cursor = conn.cursor()
     chunk_size = 500
-    for i in range(0, len(trans_ids), chunk_size):
-        chunk = trans_ids[i : i + chunk_size]
-        placeholders = ",".join("?" for _ in chunk)
-        cursor.execute(
-            f"DELETE FROM transactions WHERE id IN ({placeholders}) AND sync_status = 'pending'",
-            tuple(chunk),
-        )
-        total_deleted += cursor.rowcount
-    conn.commit()
+    with conn:
+        for i in range(0, len(trans_ids), chunk_size):
+            chunk = trans_ids[i : i + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            cursor.execute(
+                f"UPDATE transactions SET deleted_at = ?, updated_at = ?, sync_status = 'pending' "
+                f"WHERE id IN ({placeholders}) AND sync_status = 'synced' AND deleted_at IS NULL",
+                (now_utc, now_utc, *chunk),
+            )
+            total_deleted += cursor.rowcount
+            cursor.execute(
+                f"DELETE FROM transactions WHERE id IN ({placeholders}) AND sync_status = 'pending'",
+                tuple(chunk),
+            )
+            total_deleted += cursor.rowcount
     return total_deleted
 
 

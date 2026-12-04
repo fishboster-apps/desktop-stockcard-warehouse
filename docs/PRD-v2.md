@@ -34,11 +34,15 @@ StockCard v2 adalah pengembangan lanjutan dari aplikasi desktop StockCard yang m
 2. **Sinkronisasi Multi-Warehouse (Push & Pull):**
    - **Push:** Mengirim data lokal berstatus `pending` ke Laravel API per *batch* (misal 50 record/request).
    - **Pull:** Mengambil pembaruan data dari server sejak `last_sync_at` untuk `warehouse` terkait.
-3. **Resolusi Konflik Otomatis:**
-   - **Transaksi Stok:** Menggunakan metode *Append-Only* (mengirim histori perubahan `+`/`-`, bukan menimpa stok akhir).
-   - **Master Barang:** Menggunakan metode *Last-Write-Wins* berdasarkan timestamp `updated_at` (UTC).
-4. **Real Progress Indicator:**
-   - Progress bar berjalan berdasarkan jumlah *batch* yang selesai diproses (`batch_selesai / total_batch`), disertai status teks ringkas (misal: *"Mengirim batch 2/5..."*).
+3. **Resolusi Konflik & Fleksibilitas Edit/Hapus:**
+   - **Transaksi Stok & Master Barang (Last-Write-Wins + Soft Delete):**
+     - Transaksi yang sudah `synced` tetap dapat diedit/dihapus jika diperlukan (dengan popup konfirmasi khusus di UI), dan perubahannya ikut disinkronkan ke perangkat lain berdasarkan `updated_at` (UTC) dan `deleted_at`.
+4. **Real Progress Indicator & Tampilan Minimalis:**
+   - Tombol koneksi (`🌐`) dan sync (`🔄` / `🔄•` jika ada data pending) menggunakan ikon ringkas dengan *tooltip*.
+   - Status bar menampilkan `Mode Offline` atau `Terhubung: [Warehouse] • Sync: [Waktu]` tanpa polusi visual.
+   - Progress bar berjalan berdasarkan jumlah *batch* yang selesai diproses (`batch_selesai / total_batch`).
+5. **Pemulihan Data & Audit Log Warehouse (di Pengaturan Server):**
+   - Tombol **Arsip / Pulihkan Data** dan **Riwayat Aktivitas (`warehouse_logs`)** tersedia di dalam dialog Pengaturan Server saat sudah terhubung.
 
 ---
 

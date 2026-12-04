@@ -67,3 +67,4 @@ stockCard/
 - [Phase 2.2 — Backend Laravel API](docs/TODOLIST-PHASE-2-2.md)
 - [Phase 2.3 — Client Sync Engine & UI](docs/TODOLIST-PHASE-2-3.md)
 - [Phase 2.4 — Build `.exe` & Deploy Hostinger](docs/TODOLIST-PHASE-2-4.md)
+- [Phase 2.5 — UX Polish, Soft-Delete Sync & Audit Log](docs/TODOLIST-PHASE-2-5.md)

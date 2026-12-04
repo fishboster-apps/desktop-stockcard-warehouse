@@ -81,8 +81,28 @@ def update_item(
 
 
 def delete_item(conn: sqlite3.Connection, item_id: int) -> bool:
-    """Delete an item by ID (cascades to delete all associated transactions)."""
+    """Delete an item by ID (soft-delete if already synced, physical delete if pending)."""
     cursor = conn.cursor()
+    row = cursor.execute(
+        "SELECT sync_status FROM items WHERE id = ? AND deleted_at IS NULL",
+        (item_id,),
+    ).fetchone()
+    if not row:
+        return False
+
+    if row["sync_status"] == "synced":
+        now_utc = datetime.now(timezone.utc).isoformat()
+        with conn:
+            cursor.execute(
+                "UPDATE items SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
+                (now_utc, now_utc, item_id),
+            )
+            cursor.execute(
+                "UPDATE transactions SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE item_id = ? AND deleted_at IS NULL",
+                (now_utc, now_utc, item_id),
+            )
+        return True
+
     cursor.execute("DELETE FROM items WHERE id = ?", (item_id,))
     conn.commit()
     return cursor.rowcount > 0
@@ -92,7 +112,7 @@ def get_item_by_id(conn: sqlite3.Connection, item_id: int) -> Optional[Dict[str,
     """Retrieve single item by ID as dictionary, or None if not found."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, type, code, name, unit, notes FROM items WHERE id = ?",
+        "SELECT id, type, code, name, unit, notes FROM items WHERE id = ? AND deleted_at IS NULL",
         (item_id,),
     )
     row = cursor.fetchone()
@@ -115,7 +135,7 @@ def get_items_by_type(
             """
             SELECT id, type, code, name, unit, notes
             FROM items
-            WHERE type = ? AND (name LIKE ? OR code LIKE ?)
+            WHERE type = ? AND deleted_at IS NULL AND (name LIKE ? OR code LIKE ?)
             ORDER BY name ASC, id ASC
             """,
             (clean_type, pattern, pattern),
@@ -125,7 +145,7 @@ def get_items_by_type(
             """
             SELECT id, type, code, name, unit, notes
             FROM items
-            WHERE type = ?
+            WHERE type = ? AND deleted_at IS NULL
             ORDER BY name ASC, id ASC
             """,
             (clean_type,),
@@ -138,7 +158,7 @@ def count_transactions(conn: sqlite3.Connection, item_id: int) -> int:
     """Count the total number of transactions associated with an item."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT COUNT(*) FROM transactions WHERE item_id = ?",
+        "SELECT COUNT(*) FROM transactions WHERE item_id = ? AND deleted_at IS NULL",
         (item_id,),
     )
     row = cursor.fetchone()

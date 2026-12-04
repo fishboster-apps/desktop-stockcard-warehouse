@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Item;
 use App\Models\StockTransaction;
+use App\Models\WarehouseLog;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class SyncController extends Controller
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.notes' => ['nullable', 'string'],
             'items.*.updated_at' => ['required', 'date'],
+            'items.*.deleted_at' => ['nullable', 'date'],
 
             'transactions' => ['sometimes', 'array', 'max:100'],
             'transactions.*.uuid' => ['required', 'uuid'],
@@ -36,6 +38,7 @@ class SyncController extends Controller
             'transactions.*.in_qty' => ['required', 'numeric', 'min:0'],
             'transactions.*.out_qty' => ['required', 'numeric', 'min:0'],
             'transactions.*.updated_at' => ['required', 'date'],
+            'transactions.*.deleted_at' => ['nullable', 'date'],
         ]);
 
         $user = $request->user();
@@ -47,10 +50,11 @@ class SyncController extends Controller
         DB::transaction(function () use ($validated, $warehouseId, $user, &$syncedItemUuids, &$syncedTransUuids) {
             foreach ($validated['items'] ?? [] as $itemData) {
                 $incomingUpdatedAt = Carbon::parse($itemData['updated_at'])->utc();
+                $incomingDeletedAt = ! empty($itemData['deleted_at']) ? Carbon::parse($itemData['deleted_at'])->utc() : null;
                 $existing = Item::withTrashed()->where('uuid', $itemData['uuid'])->first();
 
                 if (! $existing) {
-                    Item::create([
+                    $created = Item::create([
                         'uuid' => $itemData['uuid'],
                         'warehouse_id' => $warehouseId,
                         'type' => $itemData['type'],
@@ -60,17 +64,33 @@ class SyncController extends Controller
                         'notes' => $itemData['notes'] ?? null,
                         'updated_at' => $incomingUpdatedAt,
                     ]);
+                    if ($incomingDeletedAt) {
+                        $created->forceFill(['deleted_at' => $incomingDeletedAt])->save();
+                    }
                     $syncedItemUuids[] = $itemData['uuid'];
                 } elseif ((int) $existing->warehouse_id === (int) $warehouseId) {
                     if ($incomingUpdatedAt->gt($existing->updated_at)) {
-                        $existing->update([
+                        $wasDeleted = $existing->deleted_at !== null;
+                        $existing->forceFill([
                             'type' => $itemData['type'],
                             'code' => $itemData['code'] ?? null,
                             'name' => $itemData['name'],
                             'unit' => $itemData['unit'] ?? null,
                             'notes' => $itemData['notes'] ?? null,
                             'updated_at' => $incomingUpdatedAt,
-                        ]);
+                            'deleted_at' => $incomingDeletedAt,
+                        ])->save();
+
+                        if (! $wasDeleted && $incomingDeletedAt !== null) {
+                            WarehouseLog::create([
+                                'warehouse_id' => $warehouseId,
+                                'user_id' => $user->id,
+                                'action' => 'item_deleted',
+                                'target_uuid' => $existing->uuid,
+                                'summary' => "Hapus barang: {$existing->name}",
+                                'created_at' => $incomingUpdatedAt,
+                            ]);
+                        }
                     }
                     $syncedItemUuids[] = $itemData['uuid'];
                 }
@@ -78,23 +98,56 @@ class SyncController extends Controller
 
             foreach ($validated['transactions'] ?? [] as $transData) {
                 $ts = Carbon::parse($transData['updated_at'])->utc();
-                DB::table('stock_transactions')->insertOrIgnore([
-                    'uuid' => $transData['uuid'],
-                    'warehouse_id' => $warehouseId,
-                    'item_uuid' => $transData['item_uuid'],
-                    'date' => $transData['date'],
-                    'description' => $transData['description'],
-                    'distribution' => $transData['distribution'] ?? null,
-                    'exp' => $transData['exp'] ?? null,
-                    'batch_no' => $transData['batch_no'] ?? null,
-                    'notes' => $transData['notes'] ?? null,
-                    'in_qty' => $transData['in_qty'],
-                    'out_qty' => $transData['out_qty'],
-                    'user_id' => $user->id,
-                    'created_at' => $ts,
-                    'updated_at' => $ts,
-                ]);
-                $syncedTransUuids[] = $transData['uuid'];
+                $deletedAt = ! empty($transData['deleted_at']) ? Carbon::parse($transData['deleted_at'])->utc() : null;
+                $existingTrans = StockTransaction::withTrashed()->where('uuid', $transData['uuid'])->first();
+
+                if (! $existingTrans) {
+                    DB::table('stock_transactions')->insertOrIgnore([
+                        'uuid' => $transData['uuid'],
+                        'warehouse_id' => $warehouseId,
+                        'item_uuid' => $transData['item_uuid'],
+                        'date' => $transData['date'],
+                        'description' => $transData['description'],
+                        'distribution' => $transData['distribution'] ?? null,
+                        'exp' => $transData['exp'] ?? null,
+                        'batch_no' => $transData['batch_no'] ?? null,
+                        'notes' => $transData['notes'] ?? null,
+                        'in_qty' => $transData['in_qty'],
+                        'out_qty' => $transData['out_qty'],
+                        'user_id' => $user->id,
+                        'created_at' => $ts,
+                        'updated_at' => $ts,
+                        'deleted_at' => $deletedAt,
+                    ]);
+                    $syncedTransUuids[] = $transData['uuid'];
+                } elseif ((int) $existingTrans->warehouse_id === (int) $warehouseId) {
+                    if ($ts->gt($existingTrans->updated_at)) {
+                        $wasDeleted = $existingTrans->deleted_at !== null;
+                        $existingTrans->forceFill([
+                            'date' => $transData['date'],
+                            'description' => $transData['description'],
+                            'distribution' => $transData['distribution'] ?? null,
+                            'exp' => $transData['exp'] ?? null,
+                            'batch_no' => $transData['batch_no'] ?? null,
+                            'notes' => $transData['notes'] ?? null,
+                            'in_qty' => $transData['in_qty'],
+                            'out_qty' => $transData['out_qty'],
+                            'updated_at' => $ts,
+                            'deleted_at' => $deletedAt,
+                        ])->save();
+
+                        WarehouseLog::create([
+                            'warehouse_id' => $warehouseId,
+                            'user_id' => $user->id,
+                            'action' => (! $wasDeleted && $deletedAt !== null) ? 'trans_deleted' : 'trans_edited',
+                            'target_uuid' => $existingTrans->uuid,
+                            'summary' => ((! $wasDeleted && $deletedAt !== null) ? 'Hapus' : 'Edit')
+                                ." transaksi: {$transData['description']} ({$transData['date']})",
+                            'created_at' => $ts,
+                        ]);
+                    }
+                    $syncedTransUuids[] = $transData['uuid'];
+                }
             }
         });
 
@@ -120,7 +173,8 @@ class SyncController extends Controller
             ->where('warehouse_id', $warehouseId)
             ->orderBy('updated_at');
 
-        $transQuery = StockTransaction::where('warehouse_id', $warehouseId)
+        $transQuery = StockTransaction::withTrashed()
+            ->where('warehouse_id', $warehouseId)
             ->orderBy('updated_at');
 
         if ($since) {

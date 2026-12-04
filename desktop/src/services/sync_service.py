@@ -113,7 +113,7 @@ class SyncService:
     def _get_pending_items(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             """
-            SELECT uuid, type, code, name, unit, notes, updated_at
+            SELECT uuid, type, code, name, unit, notes, updated_at, deleted_at
             FROM items
             WHERE sync_status = 'pending'
             ORDER BY id ASC
@@ -126,7 +126,7 @@ class SyncService:
             """
             SELECT t.uuid, i.uuid AS item_uuid, t.date, t.description,
                    t.distribution, t.exp, t.batch_no, t.notes,
-                   t.in_qty, t.out_qty, t.updated_at
+                   t.in_qty, t.out_qty, t.updated_at, t.deleted_at
             FROM transactions t
             JOIN items i ON i.id = t.item_id
             WHERE t.sync_status = 'pending'
@@ -163,8 +163,8 @@ class SyncService:
                 if not existing:
                     self.conn.execute(
                         """
-                        INSERT INTO items (type, code, name, unit, notes, uuid, sync_status, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'synced', ?)
+                        INSERT INTO items (type, code, name, unit, notes, uuid, sync_status, updated_at, deleted_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                         """,
                         (
                             item["type"],
@@ -174,6 +174,7 @@ class SyncService:
                             item.get("notes"),
                             item["uuid"],
                             item["updated_at"],
+                            item.get("deleted_at"),
                         ),
                     )
                     applied_items += 1
@@ -182,7 +183,7 @@ class SyncService:
                         """
                         UPDATE items
                         SET type = ?, code = ?, name = ?, unit = ?, notes = ?,
-                            sync_status = 'synced', updated_at = ?
+                            sync_status = 'synced', updated_at = ?, deleted_at = ?
                         WHERE id = ?
                         """,
                         (
@@ -192,17 +193,42 @@ class SyncService:
                             item.get("unit"),
                             item.get("notes"),
                             item["updated_at"],
+                            item.get("deleted_at"),
                             existing["id"],
                         ),
                     )
                     applied_items += 1
 
             for tr in transactions:
-                exists = self.conn.execute(
-                    "SELECT 1 FROM transactions WHERE uuid = ?",
+                existing_tr = self.conn.execute(
+                    "SELECT id, updated_at FROM transactions WHERE uuid = ?",
                     (tr["uuid"],),
                 ).fetchone()
-                if exists:
+                if existing_tr:
+                    if str(tr["updated_at"]) > str(existing_tr["updated_at"] or ""):
+                        self.conn.execute(
+                            """
+                            UPDATE transactions
+                            SET date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?,
+                                notes = ?, in_qty = ?, out_qty = ?, sync_status = 'synced',
+                                updated_at = ?, deleted_at = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                tr["date"],
+                                tr["description"],
+                                tr.get("distribution"),
+                                tr.get("exp"),
+                                tr.get("batch_no"),
+                                tr.get("notes"),
+                                float(tr.get("in_qty", 0.0)),
+                                float(tr.get("out_qty", 0.0)),
+                                tr["updated_at"],
+                                tr.get("deleted_at"),
+                                existing_tr["id"],
+                            ),
+                        )
+                        applied_trans += 1
                     continue
 
                 item_row = self.conn.execute(
@@ -216,9 +242,9 @@ class SyncService:
                     """
                     INSERT INTO transactions (
                         item_id, date, description, distribution, exp, batch_no,
-                        notes, in_qty, out_qty, uuid, sync_status, updated_at
+                        notes, in_qty, out_qty, uuid, sync_status, updated_at, deleted_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                     """,
                     (
                         item_row["id"],
@@ -232,6 +258,7 @@ class SyncService:
                         float(tr.get("out_qty", 0.0)),
                         tr["uuid"],
                         tr["updated_at"],
+                        tr.get("deleted_at"),
                     ),
                 )
                 applied_trans += 1

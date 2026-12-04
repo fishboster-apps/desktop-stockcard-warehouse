@@ -492,19 +492,23 @@ class MainWindow(ttk.Frame):
 
         self.btn_server = ttk.Button(
             sys_btn_box,
-            text="🌐 Koneksi Server",
+            text="🌐",
+            width=3,
             style="Action.TButton",
             command=self._on_server_click,
         )
         self.btn_server.pack(side="left", padx=(0, 6))
+        self._attach_tooltip(self.btn_server, "Pengaturan Koneksi Server")
 
         self.btn_sync = ttk.Button(
             sys_btn_box,
-            text="🔄 Sync",
+            text="🔄",
+            width=3,
             style="Action.TButton",
             command=self._on_sync_click,
         )
         self.btn_sync.pack(side="left", padx=(0, 6))
+        self._attach_tooltip(self.btn_sync, "Sinkronisasi Data")
 
         self.btn_dashboard = ttk.Button(
             sys_btn_box,
@@ -975,6 +979,17 @@ class MainWindow(ttk.Frame):
             messagebox.showwarning("Peringatan", "Data transaksi tidak ditemukan.", parent=self.parent)
             return
 
+        if trans_data.get("sync_status") == "synced":
+            ok = messagebox.askyesno(
+                "Konfirmasi Edit Data Tersinkron",
+                "Transaksi ini sudah tersinkron ke server.\n\n"
+                "Yakin ingin mengubahnya? Perubahan akan ikut berlaku di perangkat lain saat Sync.",
+                icon="warning",
+                parent=self.parent,
+            )
+            if not ok:
+                return
+
         EditTransactionDialog(
             parent=self.parent,
             trans_service=self.trans_service,
@@ -988,6 +1003,23 @@ class MainWindow(ttk.Frame):
         if not selected:
             return
         trans_ids = [int(iid) for iid in selected]
+        conn = self.item_service._get_conn()
+        placeholders = ",".join("?" for _ in trans_ids)
+        synced_count = conn.execute(
+            f"SELECT COUNT(*) FROM transactions WHERE id IN ({placeholders}) AND sync_status = 'synced'",
+            tuple(trans_ids),
+        ).fetchone()[0]
+        if synced_count > 0:
+            ok = messagebox.askyesno(
+                "Konfirmasi Hapus Data Tersinkron",
+                f"Ada {synced_count} transaksi yang sudah tersinkron ke server.\n\n"
+                "Yakin ingin menghapusnya? Perubahan akan ikut berlaku di perangkat lain saat Sync.",
+                icon="warning",
+                parent=self.parent,
+            )
+            if not ok:
+                return
+
         confirm_delete_transactions(
             parent=self.parent,
             trans_service=self.trans_service,
@@ -999,6 +1031,7 @@ class MainWindow(ttk.Frame):
         """Called whenever a transaction is added, edited, or deleted."""
         current_id = self.selected_item_id
         self.reload_items(select_id=current_id)
+        self._update_sync_status_label()
 
     # --------------------------------------------------------------------------
     # Bottom System Bar Actions
@@ -1078,15 +1111,68 @@ class MainWindow(ttk.Frame):
                 parent=self.parent,
             )
 
+    def _attach_tooltip(self, widget: tk.Widget, text: str) -> None:
+        tip_win: Optional[tk.Toplevel] = None
+
+        def _show(event=None) -> None:
+            nonlocal tip_win
+            if tip_win is not None:
+                return
+            x = widget.winfo_rootx() + 10
+            y = widget.winfo_rooty() - 26
+            tip_win = tk.Toplevel(widget)
+            tip_win.wm_overrideredirect(True)
+            tip_win.wm_geometry(f"+{x}+{y}")
+            lbl = tk.Label(
+                tip_win,
+                text=text,
+                background="#333333",
+                foreground="#ffffff",
+                padx=6,
+                pady=2,
+                font=("Segoe UI", 8),
+            )
+            lbl.pack()
+
+        def _hide(event=None) -> None:
+            nonlocal tip_win
+            if tip_win is not None:
+                tip_win.destroy()
+                tip_win = None
+
+        widget.bind("<Enter>", _show)
+        widget.bind("<Leave>", _hide)
+
     def _update_sync_status_label(self) -> None:
         conn = self.item_service._get_conn()
         profile = get_active_profile(conn)
         if profile:
+            last_sync = profile.get("last_sync_at")
+            if last_sync:
+                try:
+                    from datetime import datetime
+                    dt = datetime.fromisoformat(last_sync.replace("Z", "+00:00")).astimezone()
+                    sync_str = dt.strftime("%d/%m %H:%M")
+                except ValueError:
+                    sync_str = last_sync[:16]
+            else:
+                sync_str = "Belum sync"
+
+            pending_items = conn.execute(
+                "SELECT COUNT(*) FROM items WHERE sync_status = 'pending'"
+            ).fetchone()[0]
+            pending_trans = conn.execute(
+                "SELECT COUNT(*) FROM transactions WHERE sync_status = 'pending'"
+            ).fetchone()[0]
+            has_pending = (pending_items + pending_trans) > 0
+
             self.status_lbl.config(
-                text=f"Terhubung: {profile['warehouse']} ({profile['username']})"
+                text=f"Terhubung: {profile['warehouse']} • Sync: {sync_str}"
             )
+            self.btn_sync.config(text="🔄•" if has_pending else "🔄")
         else:
             self.status_lbl.config(text="Mode Offline")
+            self.btn_sync.config(text="🔄")
 
     def _on_server_click(self) -> None:
         conn = self.item_service._get_conn()
