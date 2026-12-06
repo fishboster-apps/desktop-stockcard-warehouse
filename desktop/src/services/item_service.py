@@ -25,6 +25,7 @@ class ItemService:
         name: str,
         unit: Optional[str],
         notes: Optional[str] = None,
+        latest_price: float = 0.0,
     ) -> Dict[str, Any]:
         """Validate and create a new master item."""
         clean_name = name.strip() if name else ""
@@ -43,6 +44,7 @@ class ItemService:
             name=clean_name,
             unit=unit,
             notes=notes,
+            latest_price=latest_price,
         )
         item = item_repo.get_item_by_id(conn, item_id)
         assert item is not None
@@ -56,6 +58,7 @@ class ItemService:
         name: str,
         unit: Optional[str],
         notes: Optional[str] = None,
+        latest_price: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Validate and update existing item."""
         clean_name = name.strip() if name else ""
@@ -67,7 +70,9 @@ class ItemService:
         if not existing:
             raise ValueError(f"Item dengan ID {item_id} tidak ditemukan.")
 
-        success = item_repo.update_item(conn, item_id, code=code, name=clean_name, unit=unit, notes=notes)
+        success = item_repo.update_item(
+            conn, item_id, code=code, name=clean_name, unit=unit, notes=notes, latest_price=latest_price
+        )
         if not success:
             raise RuntimeError(f"Gagal memperbarui item ID {item_id}.")
 

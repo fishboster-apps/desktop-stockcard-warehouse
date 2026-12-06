@@ -6,7 +6,16 @@ from tkinter import ttk, messagebox
 from typing import Any, Callable, Dict, Optional
 
 from src.services.item_service import ItemService
-from src.ui.helpers import FONT_TITLE, FONT_SUBTITLE, FONT_BODY, FONT_BODY_BOLD, set_window_icon
+from src.ui.helpers import (
+    FONT_TITLE,
+    FONT_SUBTITLE,
+    FONT_BODY,
+    FONT_BODY_BOLD,
+    format_number_id,
+    make_numeric_entry,
+    parse_number_id,
+    set_window_icon,
+)
 
 
 class ItemDialog(tk.Toplevel):
@@ -107,6 +116,45 @@ class ItemDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
+        # Collapsible Opsi Lanjutan (Harga Acuan)
+        default_lp = float((self.item_data or {}).get("latest_price") or 0.0)
+        self._adv_expanded = tk.BooleanVar(value=False)
+        self.latest_price_var = tk.StringVar(value=format_number_id(default_lp) if default_lp else "0")
+
+        self._adv_toggle = ttk.Label(
+            container,
+            text="▶ Opsi Lanjutan (Harga Acuan)",
+            font=FONT_BODY_BOLD,
+            foreground="#1976D2",
+            cursor="hand2",
+        )
+        self._adv_toggle.pack(anchor="w", pady=(8, 0))
+
+        self._adv_frame = ttk.Frame(container)
+        ttk.Label(self._adv_frame, text="Harga Acuan Terakhir (Rp):", font=FONT_BODY_BOLD).grid(
+            row=0, column=0, sticky="w", pady=6
+        )
+        self.latest_price_entry = ttk.Entry(
+            self._adv_frame, textvariable=self.latest_price_var, font=FONT_BODY, justify="right"
+        )
+        self.latest_price_entry.grid(row=0, column=1, sticky="ew", pady=6, padx=(10, 0))
+        make_numeric_entry(self.latest_price_entry)
+        self._adv_frame.columnconfigure(1, weight=1)
+
+        def _toggle_adv(_e=None) -> None:
+            exp = not self._adv_expanded.get()
+            self._adv_expanded.set(exp)
+            if exp:
+                self._adv_toggle.config(text="▼ Opsi Lanjutan (Harga Acuan)")
+                self._adv_frame.pack(fill="x", after=self._adv_toggle)
+                self.geometry("460x410")
+            else:
+                self._adv_toggle.config(text="▶ Opsi Lanjutan (Harga Acuan)")
+                self._adv_frame.pack_forget()
+                self.geometry("460x355")
+
+        self._adv_toggle.bind("<Button-1>", _toggle_adv)
+
         # Inline Error Message
         self.error_var = tk.StringVar()
         self.error_lbl = ttk.Label(
@@ -152,6 +200,16 @@ class ItemDialog(tk.Toplevel):
             self.name_entry.focus_set()
             return
 
+        raw_lp = self.latest_price_var.get().strip()
+        try:
+            latest_price = parse_number_id(raw_lp) if raw_lp else 0.0
+            if latest_price < 0:
+                self.error_var.set("Harga acuan tidak boleh negatif.")
+                return
+        except ValueError as ve:
+            self.error_var.set(str(ve))
+            return
+
         try:
             if self.is_edit:
                 assert self.item_data is not None
@@ -161,6 +219,7 @@ class ItemDialog(tk.Toplevel):
                     name=name,
                     unit=unit,
                     notes=notes,
+                    latest_price=latest_price,
                 )
                 result_item = updated_item
             else:
@@ -170,6 +229,7 @@ class ItemDialog(tk.Toplevel):
                     name=name,
                     unit=unit,
                     notes=notes,
+                    latest_price=latest_price,
                 )
                 result_item = new_item
 

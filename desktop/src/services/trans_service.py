@@ -43,6 +43,19 @@ class TransactionService:
             raise ValueError("Jumlah transaksi harus lebih besar dari 0.")
         return val
 
+    @staticmethod
+    def _resolve_unit_price(item: Dict[str, Any], unit_price: Optional[float]) -> float:
+        """Return explicit unit_price (>= 0) or fallback to item's latest_price (default 0)."""
+        if unit_price is None:
+            return float(item.get("latest_price") or 0.0)
+        try:
+            val = float(unit_price)
+        except (TypeError, ValueError):
+            raise ValueError("Harga satuan harus berupa angka.")
+        if val < 0:
+            raise ValueError("Harga satuan tidak boleh negatif.")
+        return val
+
     def record_in(
         self,
         item_id: int,
@@ -53,6 +66,7 @@ class TransactionService:
         batch_no: Optional[str] = None,
         qty: float = 0.0,
         notes: Optional[str] = None,
+        unit_price: Optional[float] = None,
     ) -> int:
         """Record an incoming (Masuk) transaction."""
         conn = self._get_conn()
@@ -68,8 +82,10 @@ class TransactionService:
 
         final_dist = distribution if item.get("type") == "FINISHED_GOODS" else None
         final_exp = exp if item.get("type") == "RAW_MATERIAL" else None
+        resolved_price = self._resolve_unit_price(item, unit_price)
+        total_price = valid_qty * resolved_price
 
-        return trans_repo.create_transaction(
+        trans_id = trans_repo.create_transaction(
             conn=conn,
             item_id=item_id,
             date=valid_date,
@@ -80,7 +96,20 @@ class TransactionService:
             notes=notes,
             in_qty=valid_qty,
             out_qty=0.0,
+            unit_price=resolved_price,
+            total_price=total_price,
         )
+        if unit_price is not None and resolved_price != float(item.get("latest_price") or 0.0):
+            item_repo.update_item(
+                conn=conn,
+                item_id=item_id,
+                code=item.get("code"),
+                name=item["name"],
+                unit=item.get("unit"),
+                notes=item.get("notes"),
+                latest_price=resolved_price,
+            )
+        return trans_id
 
     def record_out(
         self,
@@ -92,6 +121,7 @@ class TransactionService:
         batch_no: Optional[str] = None,
         qty: float = 0.0,
         notes: Optional[str] = None,
+        unit_price: Optional[float] = None,
     ) -> int:
         """Record an outgoing (Keluar) transaction."""
         conn = self._get_conn()
@@ -107,6 +137,8 @@ class TransactionService:
 
         final_dist = distribution if item.get("type") == "FINISHED_GOODS" else None
         final_exp = exp if item.get("type") == "RAW_MATERIAL" else None
+        resolved_price = self._resolve_unit_price(item, unit_price)
+        total_price = valid_qty * resolved_price
 
         return trans_repo.create_transaction(
             conn=conn,
@@ -119,6 +151,8 @@ class TransactionService:
             notes=notes,
             in_qty=0.0,
             out_qty=valid_qty,
+            unit_price=resolved_price,
+            total_price=total_price,
         )
 
     def update_transaction(
@@ -132,6 +166,7 @@ class TransactionService:
         in_qty: float = 0.0,
         out_qty: float = 0.0,
         notes: Optional[str] = None,
+        unit_price: Optional[float] = None,
     ) -> bool:
         """Update an existing transaction."""
         conn = self._get_conn()
@@ -155,6 +190,9 @@ class TransactionService:
 
         final_dist = distribution if item_type == "FINISHED_GOODS" else None
         final_exp = exp if item_type == "RAW_MATERIAL" else None
+        validated_price = (
+            self._resolve_unit_price(item or {}, unit_price) if unit_price is not None else None
+        )
 
         return trans_repo.update_transaction(
             conn=conn,
@@ -167,6 +205,7 @@ class TransactionService:
             notes=notes,
             in_qty=float_in,
             out_qty=float_out,
+            unit_price=validated_price,
         )
 
     def delete_transaction(self, trans_id: int) -> bool:
@@ -378,6 +417,9 @@ class TransactionService:
 
             in_qty = valid_qty if trans_type == "IN" else 0.0
             out_qty = valid_qty if trans_type == "OUT" else 0.0
+            raw_price = row.get("unit_price")
+            resolved_price = self._resolve_unit_price(item, raw_price)
+            total_price = valid_qty * resolved_price
 
             valid_rows.append({
                 "item_id": item_id,
@@ -389,9 +431,28 @@ class TransactionService:
                 "notes": row.get("notes"),
                 "in_qty": in_qty,
                 "out_qty": out_qty,
+                "unit_price": resolved_price,
+                "total_price": total_price,
+                "_raw_price": raw_price,
+                "_item": item,
             })
 
         if not valid_rows:
             raise ValueError("Tidak ada baris transaksi valid untuk disimpan.")
 
-        return trans_repo.create_transactions_bulk(conn, valid_rows)
+        created_ids = trans_repo.create_transactions_bulk(conn, valid_rows)
+        if trans_type == "IN":
+            for r in valid_rows:
+                if r["_raw_price"] is not None:
+                    it = r["_item"]
+                    if r["unit_price"] != float(it.get("latest_price") or 0.0):
+                        item_repo.update_item(
+                            conn=conn,
+                            item_id=r["item_id"],
+                            code=it.get("code"),
+                            name=it["name"],
+                            unit=it.get("unit"),
+                            notes=it.get("notes"),
+                            latest_price=r["unit_price"],
+                        )
+        return created_ids

@@ -90,6 +90,9 @@ def _migrate_db(conn: sqlite3.Connection) -> None:
     _ensure_sync_columns(conn, "items")
     _ensure_sync_columns(conn, "transactions")
 
+    # 5. Migrate v3 price columns (latest_price, unit_price, total_price)
+    _ensure_price_columns(conn)
+
 
 def _get_table_columns(conn: sqlite3.Connection, table_name: str) -> list[str]:
     """Return column names for the given table, or empty list if table does not exist."""
@@ -117,12 +120,20 @@ def _backup_db_before_migration(conn: sqlite3.Connection, db_path: Optional[Unio
     items_cols = _get_table_columns(conn, "items")
     trans_cols = _get_table_columns(conn, "transactions")
     needs_v2 = (items_cols and "uuid" not in items_cols) or (trans_cols and "uuid" not in trans_cols)
-    if not needs_v2:
+    if needs_v2:
+        backup_path = target.with_suffix(".db.v1.bak")
+        if not backup_path.exists():
+            shutil.copy2(target, backup_path)
         return
 
-    backup_path = target.with_suffix(".db.v1.bak")
-    if not backup_path.exists():
-        shutil.copy2(target, backup_path)
+    needs_v3 = (
+        (items_cols and "latest_price" not in items_cols)
+        or (trans_cols and ("unit_price" not in trans_cols or "total_price" not in trans_cols))
+    )
+    if needs_v3:
+        backup_path = target.with_suffix(".db.v2.bak")
+        if not backup_path.exists():
+            shutil.copy2(target, backup_path)
 
 
 def _ensure_sync_columns(conn: sqlite3.Connection, table_name: str) -> None:
@@ -167,6 +178,21 @@ def _ensure_sync_columns(conn: sqlite3.Connection, table_name: str) -> None:
         conn.execute(
             f"CREATE INDEX IF NOT EXISTS idx_{table_name}_sync_status ON {table_name} (sync_status);"
         )
+
+
+def _ensure_price_columns(conn: sqlite3.Connection) -> None:
+    """Add v3 price columns (latest_price, unit_price, total_price) with default 0 if missing."""
+    items_cols = _get_table_columns(conn, "items")
+    trans_cols = _get_table_columns(conn, "transactions")
+
+    with conn:
+        if items_cols and "latest_price" not in items_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN latest_price REAL NOT NULL DEFAULT 0;")
+        if trans_cols:
+            if "unit_price" not in trans_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN unit_price REAL NOT NULL DEFAULT 0;")
+            if "total_price" not in trans_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN total_price REAL NOT NULL DEFAULT 0;")
 
 
 def init_db(

@@ -119,6 +119,7 @@ def populate_summary_sheet(
     cards: List[Dict[str, Any]],
     period_type: Optional[str] = None,
     period_label: Optional[str] = None,
+    include_price: bool = False,
 ) -> None:
     """Populate summary sheet (RINGKASAN) displaying stock recapitulation across all items."""
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
@@ -158,7 +159,10 @@ def populate_summary_sheet(
         period_label = "-"
 
     # 1. Document Title (Row 1)
-    end_col_letter = "H" if show_balance_cols else "F"
+    if show_balance_cols:
+        end_col_letter = "I" if include_price else "H"
+    else:
+        end_col_letter = "G" if include_price else "F"
     ws.merge_cells(f"A1:{end_col_letter}1")
     title_cell = ws["A1"]
     title_cell.value = "RINGKASAN REKAPITULASI KARTU STOK"
@@ -206,6 +210,8 @@ def populate_summary_sheet(
             ("Total Masuk", ALIGN_RIGHT),
             ("Total Keluar", ALIGN_RIGHT),
         ]
+    if include_price:
+        headers.append(("Total Pengeluaran (Rp)", ALIGN_RIGHT))
 
     for col_idx, (header_text, align) in enumerate(headers, start=1):
         cell = ws.cell(row=5, column=col_idx, value=header_text)
@@ -248,6 +254,8 @@ def populate_summary_sheet(
                 (total_in, ALIGN_RIGHT),
                 (total_out, ALIGN_RIGHT),
             ]
+        if include_price:
+            row_data.append((float(card.get("total_expense", 0.0)), ALIGN_RIGHT))
 
         for col_idx, (val, align) in enumerate(row_data, start=1):
             cell = ws.cell(row=current_row, column=col_idx, value=val)
@@ -256,6 +264,8 @@ def populate_summary_sheet(
             cell.alignment = align
             if col_idx == 1:
                 cell.number_format = NUMBER_FORMAT_NO
+            elif include_price and col_idx == len(row_data):
+                cell.number_format = "#,##0"
             elif isinstance(val, (int, float)) and col_idx >= 5:
                 cell.number_format = get_qty_number_format(val)
 
@@ -302,6 +312,29 @@ def populate_summary_sheet(
             c_cell.fill = FILL_TOTAL
             c_cell.border = TOTAL_BORDER
             c_cell.number_format = summary_total_format
+
+    if include_price:
+        exp_col_idx = 9 if show_balance_cols else 7
+        exp_letter = "I" if show_balance_cols else "G"
+        exp_cell = ws.cell(row=total_row, column=exp_col_idx)
+        exp_cell.value = f"=SUM({exp_letter}6:{exp_letter}{last_data_row})" if last_data_row >= 6 else 0.0
+        exp_cell.font = FONT_BODY_BOLD
+        exp_cell.alignment = ALIGN_RIGHT
+        exp_cell.fill = FILL_TOTAL
+        exp_cell.border = TOTAL_BORDER
+        exp_cell.number_format = "#,##0"
+        ws.column_dimensions[exp_letter].width = 22
+
+        zero_count = sum(int(c.get("zero_price_out_count", 0)) for c in cards)
+        if zero_count > 0:
+            note_row = total_row + 2
+            ws.merge_cells(f"A{note_row}:{end_col_letter}{note_row}")
+            note_cell = ws.cell(
+                row=note_row,
+                column=1,
+                value=f"* Catatan: Terdapat {zero_count} transaksi keluar dengan harga Rp 0.",
+            )
+            note_cell.font = FONT_BODY
     else:
         for col_idx, letter in [(5, "E"), (6, "F")]:
             c_cell = ws.cell(row=total_row, column=col_idx)
@@ -314,6 +347,29 @@ def populate_summary_sheet(
             c_cell.fill = FILL_TOTAL
             c_cell.border = TOTAL_BORDER
             c_cell.number_format = summary_total_format
+
+    if include_price:
+        exp_col_idx = 9 if show_balance_cols else 7
+        exp_letter = "I" if show_balance_cols else "G"
+        exp_cell = ws.cell(row=total_row, column=exp_col_idx)
+        exp_cell.value = f"=SUM({exp_letter}6:{exp_letter}{last_data_row})" if last_data_row >= 6 else 0.0
+        exp_cell.font = FONT_BODY_BOLD
+        exp_cell.alignment = ALIGN_RIGHT
+        exp_cell.fill = FILL_TOTAL
+        exp_cell.border = TOTAL_BORDER
+        exp_cell.number_format = "#,##0"
+        ws.column_dimensions[exp_letter].width = 22
+
+        zero_count = sum(int(c.get("zero_price_out_count", 0)) for c in cards)
+        if zero_count > 0:
+            note_row = total_row + 2
+            ws.merge_cells(f"A{note_row}:{end_col_letter}{note_row}")
+            note_cell = ws.cell(
+                row=note_row,
+                column=1,
+                value=f"* Catatan: Terdapat {zero_count} transaksi keluar dengan harga Rp 0.",
+            )
+            note_cell.font = FONT_BODY
 
     ws.row_dimensions[total_row].height = 22
 
@@ -360,9 +416,11 @@ def populate_stock_card_sheet(
     ws: openpyxl.worksheet.worksheet.Worksheet,
     card: Dict[str, Any],
     split_monthly: bool = False,
+    include_price: bool = False,
 ) -> None:
     """Populate a single worksheet with formatted stock card data."""
     setup_sheet_page_layout(ws)
+    written_tx_rows: List[tuple] = []
 
     item = card["item"]
     is_raw_material = item.get("type") == "RAW_MATERIAL"
@@ -522,6 +580,7 @@ def populate_stock_card_sheet(
                 # 4.2 Transaction Data Rows for this Month
                 start_tx_row = current_row
                 for tx in month_txs:
+                    written_tx_rows.append((current_row, tx))
                     in_qty = float(tx.get("in_qty", 0.0))
                     out_qty = float(tx.get("out_qty", 0.0))
                     dist_or_exp = tx.get("exp") if is_raw_material else tx.get("distribution")
@@ -633,6 +692,7 @@ def populate_stock_card_sheet(
             # ----------------------------------------------------------------------
             current_row = 6
             for tx in transactions:
+                written_tx_rows.append((current_row, tx))
                 in_qty = float(tx.get("in_qty", 0.0))
                 out_qty = float(tx.get("out_qty", 0.0))
                 dist_or_exp = tx.get("exp") if is_raw_material else tx.get("distribution")
@@ -776,6 +836,7 @@ def populate_stock_card_sheet(
             # 4.3 Transaction Data Rows for this Month
             start_tx_row = current_row
             for tx in month_txs:
+                written_tx_rows.append((current_row, tx))
                 in_qty = float(tx.get("in_qty", 0.0))
                 out_qty = float(tx.get("out_qty", 0.0))
                 balance = float(tx.get("balance", 0.0))
@@ -1014,6 +1075,50 @@ def populate_stock_card_sheet(
     for col_letter, width in column_widths.items():
         ws.column_dimensions[col_letter].width = width
 
+    if include_price:
+        from openpyxl.utils import get_column_letter
+
+        price_col = 8 if hide_bal else 9
+        total_col = price_col + 1
+        for col_i, h_text in [(price_col, "Harga Satuan (Rp)"), (total_col, "Total Harga (Rp)")]:
+            h_cell = ws.cell(row=5, column=col_i, value=h_text)
+            h_cell.font = FONT_HEADER
+            h_cell.fill = FILL_HEADER
+            h_cell.border = HEADER_BORDER
+            h_cell.alignment = ALIGN_RIGHT
+
+        for r_idx, tx in written_tx_rows:
+            u_p = float(tx.get("unit_price") or 0.0)
+            t_p = float(tx.get("total_price") or 0.0)
+            for col_i, val in [(price_col, u_p), (total_col, t_p)]:
+                c = ws.cell(row=r_idx, column=col_i, value=val)
+                c.font = FONT_BODY
+                c.border = CELL_BORDER
+                c.alignment = ALIGN_RIGHT
+                c.number_format = "#,##0"
+
+        ws.column_dimensions[get_column_letter(price_col)].width = 16.0
+        ws.column_dimensions[get_column_letter(total_col)].width = 18.0
+
+        exp_row = ws.max_row + 2
+        lbl_exp = ws.cell(row=exp_row, column=1, value="Total Pengeluaran (Keluar) :")
+        lbl_exp.font = FONT_BODY_BOLD
+        lbl_exp.alignment = ALIGN_LEFT
+        val_exp = ws.cell(row=exp_row, column=2, value=float(card.get("total_expense", 0.0)))
+        val_exp.font = FONT_BODY_BOLD
+        val_exp.alignment = ALIGN_RIGHT
+        val_exp.number_format = "#,##0"
+
+        zero_cnt = int(card.get("zero_price_out_count", 0))
+        if zero_cnt > 0:
+            note_r = exp_row + 1
+            note_c = ws.cell(
+                row=note_r,
+                column=1,
+                value=f"* Catatan: Terdapat {zero_cnt} transaksi keluar dengan harga Rp 0.",
+            )
+            note_c.font = FONT_BODY
+
 
 MONTH_ABBR_UPPER = {
     1: "JAN", 2: "FEB", 3: "MAR", 4: "APR", 5: "MEI", 6: "JUN",
@@ -1070,6 +1175,8 @@ def generate_stock_card_workbook(
     cards: List[Dict[str, Any]],
     split_monthly: bool = False,
     include_summary: bool = False,
+    only_summary: bool = False,
+    include_price: bool = False,
 ) -> openpyxl.Workbook:
     """Generate an openpyxl Workbook with a formatted stock card sheet for each item."""
     wb = openpyxl.Workbook()
@@ -1082,12 +1189,17 @@ def generate_stock_card_workbook(
         ws["A1"] = "Tidak ada data kartu stok untuk periode ini."
         return wb
 
+    if only_summary:
+        include_summary = True
+
     # If summary sheet is requested, create it as the first sheet (index 0)
     if include_summary:
         ws_summary = wb.active
         ws_summary.title = "RINGKASAN"
         existing_titles.add("RINGKASAN")
-        populate_summary_sheet(ws_summary, cards)
+        populate_summary_sheet(ws_summary, cards, include_price=include_price)
+        if only_summary:
+            return wb
 
     for idx, card in enumerate(cards):
         item = card["item"]
@@ -1102,7 +1214,7 @@ def generate_stock_card_workbook(
         else:
             ws = wb.create_sheet(title=sheet_title)
 
-        populate_stock_card_sheet(ws, card, split_monthly=split_monthly)
+        populate_stock_card_sheet(ws, card, split_monthly=split_monthly, include_price=include_price)
 
     return wb
 
@@ -1112,6 +1224,8 @@ def export_stock_cards_to_excel(
     output_path: Union[str, Path],
     split_monthly: bool = False,
     include_summary: bool = False,
+    only_summary: bool = False,
+    include_price: bool = False,
 ) -> str:
     """Export single or multiple monthly stock cards to an Excel file (.xlsx).
 
@@ -1123,6 +1237,8 @@ def export_stock_cards_to_excel(
         card_list,
         split_monthly=split_monthly,
         include_summary=include_summary,
+        only_summary=only_summary,
+        include_price=include_price,
     )
 
     target_path = Path(output_path).resolve()

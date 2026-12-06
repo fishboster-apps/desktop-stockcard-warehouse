@@ -303,6 +303,7 @@ class ExportDialog(tk.Toplevel):
                 text=item_lbl,
                 value="SELECTED",
                 variable=self.scope_var,
+                command=self._update_export_options_state,
             ).pack(anchor="w", pady=2)
 
         ttk.Radiobutton(
@@ -310,6 +311,7 @@ class ExportDialog(tk.Toplevel):
             text="Semua Produk Jadi (1 File Excel)",
             value="FINISHED_GOODS",
             variable=self.scope_var,
+            command=self._update_export_options_state,
         ).pack(anchor="w", pady=2)
 
         ttk.Radiobutton(
@@ -317,6 +319,7 @@ class ExportDialog(tk.Toplevel):
             text="Semua Bahan Baku (1 File Excel)",
             value="RAW_MATERIAL",
             variable=self.scope_var,
+            command=self._update_export_options_state,
         ).pack(anchor="w", pady=2)
 
         ttk.Radiobutton(
@@ -324,11 +327,12 @@ class ExportDialog(tk.Toplevel):
             text="Seluruh Item (Produk Jadi & Bahan Baku - 2 File Terpisah)",
             value="BOTH",
             variable=self.scope_var,
+            command=self._update_export_options_state,
         ).pack(anchor="w", pady=2)
 
         ttk.Separator(scope_frame, orient="horizontal").pack(fill="x", pady=6)
 
-        # Skip empty items checkbox
+        # Primer Checkboxes
         self.skip_empty_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
             scope_frame,
@@ -336,16 +340,6 @@ class ExportDialog(tk.Toplevel):
             variable=self.skip_empty_var,
         ).pack(anchor="w")
 
-        # Partition tables monthly (for Annual or Custom Multi-Month period)
-        self.split_monthly_var = tk.BooleanVar(value=True)
-        self.split_monthly_cb = ttk.Checkbutton(
-            scope_frame,
-            text="Pisahkan tabel per bulan (khusus Tahunan atau Rentang Lintas Bulan)",
-            variable=self.split_monthly_var,
-        )
-        self.split_monthly_cb.pack(anchor="w", pady=(2, 0))
-
-        # Include summary sheet
         self.include_summary_var = tk.BooleanVar(value=True)
         self.include_summary_cb = ttk.Checkbutton(
             scope_frame,
@@ -353,6 +347,58 @@ class ExportDialog(tk.Toplevel):
             variable=self.include_summary_var,
         )
         self.include_summary_cb.pack(anchor="w", pady=(2, 0))
+
+        # Collapsible Opsi Lanjutan (default collapsed)
+        self._adv_expanded = tk.BooleanVar(value=False)
+        self._adv_toggle = ttk.Label(
+            scope_frame,
+            text="▶ Opsi Lanjutan",
+            font=FONT_BODY_BOLD,
+            foreground="#1976D2",
+            cursor="hand2",
+        )
+        self._adv_toggle.pack(anchor="w", pady=(6, 0))
+
+        self._adv_frame = ttk.Frame(scope_frame)
+
+        self.only_summary_var = tk.BooleanVar(value=False)
+        self.only_summary_cb = ttk.Checkbutton(
+            self._adv_frame,
+            text="Hanya cetak sheet Ringkasan (tanpa detail kartu stok)",
+            variable=self.only_summary_var,
+            command=self._update_export_options_state,
+        )
+        self.only_summary_cb.pack(anchor="w", pady=(2, 0))
+
+        self.include_price_var = tk.BooleanVar(value=False)
+        self.include_price_cb = ttk.Checkbutton(
+            self._adv_frame,
+            text="Sertakan Data Harga & Pengeluaran",
+            variable=self.include_price_var,
+        )
+        self.include_price_cb.pack(anchor="w", pady=(2, 0))
+
+        self.split_monthly_var = tk.BooleanVar(value=True)
+        self.split_monthly_cb = ttk.Checkbutton(
+            self._adv_frame,
+            text="Pisahkan tabel per bulan (khusus Tahunan atau Rentang Lintas Bulan)",
+            variable=self.split_monthly_var,
+        )
+        self.split_monthly_cb.pack(anchor="w", pady=(2, 0))
+
+        def _toggle_adv(_e=None) -> None:
+            exp = not self._adv_expanded.get()
+            self._adv_expanded.set(exp)
+            if exp:
+                self._adv_toggle.config(text="▼ Opsi Lanjutan")
+                self._adv_frame.pack(fill="x", after=self._adv_toggle)
+                self.geometry("560x735")
+            else:
+                self._adv_toggle.config(text="▶ Opsi Lanjutan")
+                self._adv_frame.pack_forget()
+                self.geometry("560x660")
+
+        self._adv_toggle.bind("<Button-1>", _toggle_adv)
 
         # ----------------------------------------------------------------------
         # 4. Action Buttons
@@ -383,13 +429,32 @@ class ExportDialog(tk.Toplevel):
         self._update_split_monthly_state()
 
     def _update_split_monthly_state(self) -> None:
+        self._update_export_options_state()
+
+    def _update_export_options_state(self) -> None:
+        """Enforce anti-collision rules across export checkboxes."""
         if not hasattr(self, "split_monthly_cb"):
             return
+        scope = self.scope_var.get()
         p_type = self.period_type_var.get()
-        if p_type in ("ANNUAL", "CUSTOM"):
-            self.split_monthly_cb.config(state="normal")
+
+        if scope == "SELECTED":
+            self.only_summary_var.set(False)
+            self.only_summary_cb.config(state="disabled")
         else:
+            self.only_summary_cb.config(state="normal")
+
+        only_sum = self.only_summary_var.get()
+        if only_sum:
+            self.include_summary_var.set(True)
+            self.include_summary_cb.config(state="disabled")
             self.split_monthly_cb.config(state="disabled")
+        else:
+            self.include_summary_cb.config(state="normal")
+            if p_type in ("ANNUAL", "CUSTOM"):
+                self.split_monthly_cb.config(state="normal")
+            else:
+                self.split_monthly_cb.config(state="disabled")
 
     def _on_period_type_changed(self) -> None:
         p_type = self.period_type_var.get()
@@ -536,6 +601,8 @@ class ExportDialog(tk.Toplevel):
 
         split_monthly = self.split_monthly_var.get()
         include_summary = self.include_summary_var.get()
+        only_summary = self.only_summary_var.get()
+        include_price = self.include_price_var.get()
 
         # Check if current connection is in-memory on the main thread to ensure complete thread safety
         is_memory_db = False
@@ -612,6 +679,8 @@ class ExportDialog(tk.Toplevel):
                         file_path,
                         split_monthly=split_monthly,
                         include_summary=include_summary,
+                        only_summary=only_summary,
+                        include_price=include_price,
                     )
 
                 msg_queue.put(("success", dest_display, is_folder_mode))

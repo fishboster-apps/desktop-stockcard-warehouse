@@ -26,6 +26,8 @@ class StockTransaction extends Model
         'notes',
         'in_qty',
         'out_qty',
+        'unit_price',
+        'total_price',
         'user_id',
         'created_at',
         'updated_at',
@@ -36,6 +38,8 @@ class StockTransaction extends Model
         return [
             'in_qty' => 'float',
             'out_qty' => 'float',
+            'unit_price' => 'float',
+            'total_price' => 'float',
         ];
     }
 }

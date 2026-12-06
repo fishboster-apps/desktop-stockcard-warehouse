@@ -25,12 +25,14 @@ class Item extends Model
         'name',
         'unit',
         'notes',
+        'latest_price',
         'updated_at',
     ];
 
     protected function casts(): array
     {
         return [
+            'latest_price' => 'float',
             'updated_at' => 'datetime',
         ];
     }

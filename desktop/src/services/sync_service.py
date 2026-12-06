@@ -113,7 +113,7 @@ class SyncService:
     def _get_pending_items(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             """
-            SELECT uuid, type, code, name, unit, notes, updated_at, deleted_at
+            SELECT uuid, type, code, name, unit, notes, latest_price, updated_at, deleted_at
             FROM items
             WHERE sync_status = 'pending'
             ORDER BY id ASC
@@ -126,7 +126,7 @@ class SyncService:
             """
             SELECT t.uuid, i.uuid AS item_uuid, t.date, t.description,
                    t.distribution, t.exp, t.batch_no, t.notes,
-                   t.in_qty, t.out_qty, t.updated_at, t.deleted_at
+                   t.in_qty, t.out_qty, t.unit_price, t.total_price, t.updated_at, t.deleted_at
             FROM transactions t
             JOIN items i ON i.id = t.item_id
             WHERE t.sync_status = 'pending'
@@ -163,8 +163,8 @@ class SyncService:
                 if not existing:
                     self.conn.execute(
                         """
-                        INSERT INTO items (type, code, name, unit, notes, uuid, sync_status, updated_at, deleted_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'synced', ?, ?)
+                        INSERT INTO items (type, code, name, unit, notes, latest_price, uuid, sync_status, updated_at, deleted_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                         """,
                         (
                             item["type"],
@@ -172,6 +172,7 @@ class SyncService:
                             item["name"],
                             item.get("unit"),
                             item.get("notes"),
+                            float(item.get("latest_price") or 0.0),
                             item["uuid"],
                             item["updated_at"],
                             item.get("deleted_at"),
@@ -182,7 +183,7 @@ class SyncService:
                     self.conn.execute(
                         """
                         UPDATE items
-                        SET type = ?, code = ?, name = ?, unit = ?, notes = ?,
+                        SET type = ?, code = ?, name = ?, unit = ?, notes = ?, latest_price = ?,
                             sync_status = 'synced', updated_at = ?, deleted_at = ?
                         WHERE id = ?
                         """,
@@ -192,6 +193,7 @@ class SyncService:
                             item["name"],
                             item.get("unit"),
                             item.get("notes"),
+                            float(item.get("latest_price") or 0.0),
                             item["updated_at"],
                             item.get("deleted_at"),
                             existing["id"],
@@ -210,8 +212,8 @@ class SyncService:
                             """
                             UPDATE transactions
                             SET date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?,
-                                notes = ?, in_qty = ?, out_qty = ?, sync_status = 'synced',
-                                updated_at = ?, deleted_at = ?
+                                notes = ?, in_qty = ?, out_qty = ?, unit_price = ?, total_price = ?,
+                                sync_status = 'synced', updated_at = ?, deleted_at = ?
                             WHERE id = ?
                             """,
                             (
@@ -223,6 +225,8 @@ class SyncService:
                                 tr.get("notes"),
                                 float(tr.get("in_qty", 0.0)),
                                 float(tr.get("out_qty", 0.0)),
+                                float(tr.get("unit_price") or 0.0),
+                                float(tr.get("total_price") or 0.0),
                                 tr["updated_at"],
                                 tr.get("deleted_at"),
                                 existing_tr["id"],
@@ -242,9 +246,9 @@ class SyncService:
                     """
                     INSERT INTO transactions (
                         item_id, date, description, distribution, exp, batch_no,
-                        notes, in_qty, out_qty, uuid, sync_status, updated_at, deleted_at
+                        notes, in_qty, out_qty, unit_price, total_price, uuid, sync_status, updated_at, deleted_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                     """,
                     (
                         item_row["id"],
@@ -256,6 +260,8 @@ class SyncService:
                         tr.get("notes"),
                         float(tr.get("in_qty", 0.0)),
                         float(tr.get("out_qty", 0.0)),
+                        float(tr.get("unit_price") or 0.0),
+                        float(tr.get("total_price") or 0.0),
                         tr["uuid"],
                         tr["updated_at"],
                         tr.get("deleted_at"),

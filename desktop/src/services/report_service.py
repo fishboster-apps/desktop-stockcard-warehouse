@@ -60,6 +60,59 @@ class ReportService:
             return self._conn
         return get_connection()
 
+    @staticmethod
+    def _build_period_metrics(
+        raw_rows: List[Dict[str, Any]],
+        initial_balance: float,
+    ) -> Dict[str, Any]:
+        """Format transaction rows and compute stock/expense totals for a period."""
+        running_balance = initial_balance
+        total_in = 0.0
+        total_out = 0.0
+        total_expense = 0.0
+        zero_price_out_count = 0
+        formatted_transactions: List[Dict[str, Any]] = []
+
+        for idx, row in enumerate(raw_rows, start=1):
+            in_q = float(row["in_qty"])
+            out_q = float(row["out_qty"])
+            u_price = float(row.get("unit_price") or 0.0)
+            t_price = float(row.get("total_price") or 0.0)
+            running_balance += in_q - out_q
+            total_in += in_q
+            total_out += out_q
+            if out_q > 0:
+                total_expense += t_price
+                if u_price == 0.0:
+                    zero_price_out_count += 1
+
+            formatted_transactions.append({
+                "no": idx,
+                "id": row["id"],
+                "item_id": row["item_id"],
+                "date": row["date"],
+                "date_display": format_date_id(row["date"]),
+                "description": row["description"],
+                "distribution": row["distribution"] or "",
+                "exp": row.get("exp") or "",
+                "batch_no": row["batch_no"] or "",
+                "notes": row.get("notes") or "",
+                "in_qty": in_q,
+                "out_qty": out_q,
+                "unit_price": u_price,
+                "total_price": t_price,
+                "balance": running_balance,
+            })
+
+        return {
+            "transactions": formatted_transactions,
+            "total_in": total_in,
+            "total_out": total_out,
+            "ending_balance": running_balance,
+            "total_expense": total_expense,
+            "zero_price_out_count": zero_price_out_count,
+        }
+
     def get_monthly_stock_card(
         self,
         item_id: int,
@@ -108,34 +161,7 @@ class ReportService:
         # Fetch all transactions during the target month (optionally filtered by keyword)
         raw_rows = trans_repo.get_transactions_in_period(conn, item_id, start_date, end_date, keyword=clean_kw)
 
-        running_balance = initial_balance
-        total_in = 0.0
-        total_out = 0.0
-        formatted_transactions = []
-
-        for idx, row in enumerate(raw_rows, start=1):
-            in_q = float(row["in_qty"])
-            out_q = float(row["out_qty"])
-            running_balance += in_q - out_q
-            total_in += in_q
-            total_out += out_q
-
-            formatted_transactions.append({
-                "no": idx,
-                "id": row["id"],
-                "item_id": row["item_id"],
-                "date": row["date"],
-                "date_display": format_date_id(row["date"]),
-                "description": row["description"],
-                "distribution": row["distribution"] or "",
-                "exp": row.get("exp") or "",
-                "batch_no": row["batch_no"] or "",
-                "notes": row.get("notes") or "",
-                "in_qty": in_q,
-                "out_qty": out_q,
-                "balance": running_balance,
-            })
-
+        metrics = self._build_period_metrics(raw_rows, initial_balance)
         period_label = f"{MONTH_NAMES_ID.get(month, str(month))} {year}"
 
         return {
@@ -145,10 +171,12 @@ class ReportService:
             "year": year,
             "period_label": period_label,
             "initial_balance": initial_balance,
-            "transactions": formatted_transactions,
-            "total_in": total_in,
-            "total_out": total_out,
-            "ending_balance": running_balance,
+            "transactions": metrics["transactions"],
+            "total_in": metrics["total_in"],
+            "total_out": metrics["total_out"],
+            "ending_balance": metrics["ending_balance"],
+            "total_expense": metrics["total_expense"],
+            "zero_price_out_count": metrics["zero_price_out_count"],
             "keyword": clean_kw,
             "hide_balance_column": hide_bal,
         }
@@ -179,34 +207,7 @@ class ReportService:
 
         raw_rows = trans_repo.get_transactions_in_period(conn, item_id, start_date, end_date, keyword=clean_kw)
 
-        running_balance = initial_balance
-        total_in = 0.0
-        total_out = 0.0
-        formatted_transactions = []
-
-        for idx, row in enumerate(raw_rows, start=1):
-            in_q = float(row["in_qty"])
-            out_q = float(row["out_qty"])
-            running_balance += in_q - out_q
-            total_in += in_q
-            total_out += out_q
-
-            formatted_transactions.append({
-                "no": idx,
-                "id": row["id"],
-                "item_id": row["item_id"],
-                "date": row["date"],
-                "date_display": format_date_id(row["date"]),
-                "description": row["description"],
-                "distribution": row["distribution"] or "",
-                "exp": row.get("exp") or "",
-                "batch_no": row["batch_no"] or "",
-                "notes": row.get("notes") or "",
-                "in_qty": in_q,
-                "out_qty": out_q,
-                "balance": running_balance,
-            })
-
+        metrics = self._build_period_metrics(raw_rows, initial_balance)
         period_label = f"Tahun {year}"
 
         return {
@@ -216,10 +217,12 @@ class ReportService:
             "year": year,
             "period_label": period_label,
             "initial_balance": initial_balance,
-            "transactions": formatted_transactions,
-            "total_in": total_in,
-            "total_out": total_out,
-            "ending_balance": running_balance,
+            "transactions": metrics["transactions"],
+            "total_in": metrics["total_in"],
+            "total_out": metrics["total_out"],
+            "ending_balance": metrics["ending_balance"],
+            "total_expense": metrics["total_expense"],
+            "zero_price_out_count": metrics["zero_price_out_count"],
             "keyword": clean_kw,
             "hide_balance_column": hide_bal,
         }
@@ -255,34 +258,7 @@ class ReportService:
 
         raw_rows = trans_repo.get_transactions_in_period(conn, item_id, clean_start, clean_end, keyword=clean_kw)
 
-        running_balance = initial_balance
-        total_in = 0.0
-        total_out = 0.0
-        formatted_transactions = []
-
-        for idx, row in enumerate(raw_rows, start=1):
-            in_q = float(row["in_qty"])
-            out_q = float(row["out_qty"])
-            running_balance += in_q - out_q
-            total_in += in_q
-            total_out += out_q
-
-            formatted_transactions.append({
-                "no": idx,
-                "id": row["id"],
-                "item_id": row["item_id"],
-                "date": row["date"],
-                "date_display": format_date_id(row["date"]),
-                "description": row["description"],
-                "distribution": row["distribution"] or "",
-                "exp": row.get("exp") or "",
-                "batch_no": row["batch_no"] or "",
-                "notes": row.get("notes") or "",
-                "in_qty": in_q,
-                "out_qty": out_q,
-                "balance": running_balance,
-            })
-
+        metrics = self._build_period_metrics(raw_rows, initial_balance)
         period_label = f"{format_date_id(clean_start)} s/d {format_date_id(clean_end)}"
 
         return {
@@ -294,10 +270,12 @@ class ReportService:
             "year": dt_start.year,
             "period_label": period_label,
             "initial_balance": initial_balance,
-            "transactions": formatted_transactions,
-            "total_in": total_in,
-            "total_out": total_out,
-            "ending_balance": running_balance,
+            "transactions": metrics["transactions"],
+            "total_in": metrics["total_in"],
+            "total_out": metrics["total_out"],
+            "ending_balance": metrics["ending_balance"],
+            "total_expense": metrics["total_expense"],
+            "zero_price_out_count": metrics["zero_price_out_count"],
             "keyword": clean_kw,
             "hide_balance_column": hide_bal,
         }

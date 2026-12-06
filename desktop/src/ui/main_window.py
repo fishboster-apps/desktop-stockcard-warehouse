@@ -344,11 +344,26 @@ class MainWindow(ttk.Frame):
         )
         self.item_sub_lbl.pack(side="left", anchor="w")
 
+        self._filter_in_var = tk.BooleanVar(value=True)
+        self._filter_out_var = tk.BooleanVar(value=True)
+        self._show_unit_price_var = tk.BooleanVar(value=False)
+        self._show_total_price_var = tk.BooleanVar(value=False)
+
+        self.filter_btn = ttk.Label(
+            row2,
+            text="Filter ▾",
+            font=FONT_BODY,
+            foreground="#1976D2",
+            cursor="hand2",
+        )
+        self.filter_btn.pack(side="right", anchor="e")
+        self.filter_btn.bind("<Button-1>", self._show_trans_filter_menu)
+
         # Transactions Treeview Table
         tree_frame = ttk.Frame(parent)
         tree_frame.pack(fill="both", expand=True)
 
-        columns = ("date", "desc", "dist", "batch", "in", "out", "balance", "notes")
+        columns = ("date", "desc", "dist", "batch", "in", "out", "balance", "unit_price", "total_price", "notes")
         self.trans_tree = ttk.Treeview(
             tree_frame,
             columns=columns,
@@ -363,6 +378,8 @@ class MainWindow(ttk.Frame):
         self.trans_tree.heading("in", text="Masuk", anchor="e")
         self.trans_tree.heading("out", text="Keluar", anchor="e")
         self.trans_tree.heading("balance", text="Sisa", anchor="e")
+        self.trans_tree.heading("unit_price", text="Harga Satuan", anchor="e")
+        self.trans_tree.heading("total_price", text="Total Harga", anchor="e")
         self.trans_tree.heading("notes", text="Catatan", anchor="w")
 
         self.trans_tree.column("date", width=85, minwidth=75, stretch=False, anchor="center")
@@ -372,7 +389,11 @@ class MainWindow(ttk.Frame):
         self.trans_tree.column("in", width=75, minwidth=55, stretch=False, anchor="e")
         self.trans_tree.column("out", width=75, minwidth=55, stretch=False, anchor="e")
         self.trans_tree.column("balance", width=80, minwidth=65, stretch=False, anchor="e")
+        self.trans_tree.column("unit_price", width=95, minwidth=75, stretch=False, anchor="e")
+        self.trans_tree.column("total_price", width=105, minwidth=80, stretch=False, anchor="e")
         self.trans_tree.column("notes", width=110, minwidth=70, stretch=True)
+
+        self._apply_trans_tree_columns()
 
         self.trans_tree.tag_configure("negative", foreground="#D32F2F")
 
@@ -730,7 +751,13 @@ class MainWindow(ttk.Frame):
         else:
             self.trans_tree.heading("dist", text="Distribusi")
 
-        self._all_item_trans = self.trans_service.get_all_with_running_balance(self.selected_item_id)
+        all_trans = self.trans_service.get_all_with_running_balance(self.selected_item_id)
+        show_in = self._filter_in_var.get()
+        show_out = self._filter_out_var.get()
+        self._all_item_trans = [
+            tr for tr in all_trans
+            if (show_in and float(tr["in_qty"]) > 0) or (show_out and float(tr["out_qty"]) > 0)
+        ]
         total_count = len(self._all_item_trans)
         self.trans_total_pages = max(1, math.ceil(total_count / self.trans_page_size))
 
@@ -776,6 +803,11 @@ class MainWindow(ttk.Frame):
             dist_or_exp_val = tr.get("exp") if is_raw else tr.get("distribution")
             dist_or_exp_display = dist_or_exp_val or "-"
 
+            u_price = float(tr.get("unit_price") or 0.0)
+            t_price = float(tr.get("total_price") or 0.0)
+            u_price_display = format_number_id(u_price) if u_price > 0 else "0"
+            t_price_display = format_number_id(t_price) if t_price > 0 else "0"
+
             self.trans_tree.insert(
                 "",
                 "end",
@@ -788,6 +820,8 @@ class MainWindow(ttk.Frame):
                     in_display,
                     out_display,
                     bal_display,
+                    u_price_display,
+                    t_price_display,
                     tr.get("notes") or "-",
                 ),
                 tags=(tag,) if tag else (),
@@ -795,6 +829,64 @@ class MainWindow(ttk.Frame):
 
         self._update_pagination_ui()
         self._on_trans_selected()
+
+    def _show_trans_filter_menu(self, _event=None) -> None:
+        """Show native popup menu for filtering Masuk/Keluar and toggling price columns."""
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_checkbutton(
+            label="Masuk",
+            variable=self._filter_in_var,
+            command=lambda: self._on_filter_toggled("in"),
+        )
+        menu.add_checkbutton(
+            label="Keluar",
+            variable=self._filter_out_var,
+            command=lambda: self._on_filter_toggled("out"),
+        )
+        menu.add_separator()
+        menu.add_checkbutton(
+            label="Harga Satuan",
+            variable=self._show_unit_price_var,
+            command=self._apply_trans_tree_columns,
+        )
+        menu.add_checkbutton(
+            label="Total Harga",
+            variable=self._show_total_price_var,
+            command=self._apply_trans_tree_columns,
+        )
+        x = self.filter_btn.winfo_rootx()
+        y = self.filter_btn.winfo_rooty() + self.filter_btn.winfo_height()
+        menu.tk_popup(x, y)
+
+    def _on_filter_toggled(self, changed: str) -> None:
+        """Ensure at least one of Masuk/Keluar remains active, then refresh table."""
+        if not self._filter_in_var.get() and not self._filter_out_var.get():
+            if changed == "in":
+                self._filter_out_var.set(True)
+            else:
+                self._filter_in_var.set(True)
+        self._apply_trans_tree_columns()
+        self.reload_transactions(reset_to_last=False)
+
+    def _apply_trans_tree_columns(self) -> None:
+        """Update visible columns (hiding Sisa when filtered to one type) and filter indicator."""
+        in_on = self._filter_in_var.get()
+        out_on = self._filter_out_var.get()
+        show_up = self._show_unit_price_var.get()
+        show_tp = self._show_total_price_var.get()
+
+        cols = ["date", "desc", "dist", "batch", "in", "out"]
+        if in_on and out_on:
+            cols.append("balance")
+        if show_up:
+            cols.append("unit_price")
+        if show_tp:
+            cols.append("total_price")
+        cols.append("notes")
+        self.trans_tree["displaycolumns"] = tuple(cols)
+
+        is_modified = (not in_on) or (not out_on) or show_up or show_tp
+        self.filter_btn.config(text="Filter • ▾" if is_modified else "Filter ▾")
 
     def _update_pagination_ui(self) -> None:
         """Update pagination button states and page indicator label."""

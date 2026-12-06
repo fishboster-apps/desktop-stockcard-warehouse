@@ -19,6 +19,52 @@ from src.ui.helpers import (
 )
 
 
+def _attach_advanced_price_section(
+    dialog: tk.Toplevel,
+    container: ttk.Frame,
+    default_price: float,
+    base_width: int = 500,
+    base_height: int = 490,
+) -> tuple[tk.StringVar, ttk.Entry, Callable[[], None]]:
+    """Attach a collapsed-by-default 'Opsi Lanjutan (Harga Satuan)' section to a transaction dialog."""
+    is_expanded = tk.BooleanVar(value=False)
+    initial_text = format_number_id(default_price) if default_price else "0"
+    price_var = tk.StringVar(value=initial_text)
+
+    toggle_btn = ttk.Label(
+        container,
+        text="▶ Opsi Lanjutan (Harga Satuan)",
+        font=FONT_BODY_BOLD,
+        foreground="#1976D2",
+        cursor="hand2",
+    )
+    toggle_btn.pack(anchor="w", pady=(8, 0))
+
+    adv_frame = ttk.Frame(container)
+    ttk.Label(adv_frame, text="Harga Satuan (Rp):", font=FONT_BODY_BOLD).grid(
+        row=0, column=0, sticky="w", pady=6
+    )
+    price_entry = ttk.Entry(adv_frame, textvariable=price_var, font=FONT_BODY, justify="right")
+    price_entry.grid(row=0, column=1, sticky="ew", pady=6, padx=(10, 0))
+    make_numeric_entry(price_entry)
+    adv_frame.columnconfigure(1, weight=1)
+
+    def _toggle(_event=None) -> None:
+        expanded = not is_expanded.get()
+        is_expanded.set(expanded)
+        if expanded:
+            toggle_btn.config(text="▼ Opsi Lanjutan (Harga Satuan)")
+            adv_frame.pack(fill="x", after=toggle_btn)
+            dialog.geometry(f"{base_width}x{base_height + 55}")
+        else:
+            toggle_btn.config(text="▶ Opsi Lanjutan (Harga Satuan)")
+            adv_frame.pack_forget()
+            dialog.geometry(f"{base_width}x{base_height}")
+
+    toggle_btn.bind("<Button-1>", _toggle)
+    return price_var, price_entry, _toggle
+
+
 class TransactionDialog(tk.Toplevel):
     """Modal dialog for recording Masuk (Incoming) or Keluar (Outgoing) transactions."""
 
@@ -150,6 +196,12 @@ class TransactionDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
+        # Collapsible Opsi Lanjutan (Harga Satuan)
+        default_price = float(self.item.get("latest_price") or 0.0)
+        self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
+            self, container, default_price=default_price
+        )
+
         # Inline Error Message
         self.error_var = tk.StringVar()
         self.error_lbl = ttk.Label(
@@ -254,7 +306,18 @@ class TransactionDialog(tk.Toplevel):
                 if not proceed:
                     return
 
-        # 5. Record transaction
+        # 5. Validate optional unit_price
+        raw_price = self.price_var.get().strip()
+        try:
+            unit_price = parse_number_id(raw_price) if raw_price else 0.0
+            if unit_price < 0:
+                self.error_var.set("Harga satuan tidak boleh negatif.")
+                return
+        except ValueError as ve:
+            self.error_var.set(str(ve))
+            return
+
+        # 6. Record transaction
         try:
             if self.trans_type == "IN":
                 trans_id = self.trans_service.record_in(
@@ -266,6 +329,7 @@ class TransactionDialog(tk.Toplevel):
                     batch_no=batch_no,
                     qty=qty,
                     notes=notes,
+                    unit_price=unit_price,
                 )
             else:
                 trans_id = self.trans_service.record_out(
@@ -277,6 +341,7 @@ class TransactionDialog(tk.Toplevel):
                     batch_no=batch_no,
                     qty=qty,
                     notes=notes,
+                    unit_price=unit_price,
                 )
 
             if self.on_success:
@@ -400,6 +465,12 @@ class EditTransactionDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
+        # Collapsible Opsi Lanjutan (Harga Satuan)
+        default_price = float(self.trans_data.get("unit_price") or 0.0)
+        self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
+            self, container, default_price=default_price
+        )
+
         # Error label
         self.error_var = tk.StringVar()
         self.error_lbl = ttk.Label(container, textvariable=self.error_var, font=FONT_BODY, foreground="#D32F2F")
@@ -480,6 +551,16 @@ class EditTransactionDialog(tk.Toplevel):
                 if not proceed:
                     return
 
+        raw_price = self.price_var.get().strip()
+        try:
+            unit_price = parse_number_id(raw_price) if raw_price else 0.0
+            if unit_price < 0:
+                self.error_var.set("Harga satuan tidak boleh negatif.")
+                return
+        except ValueError as ve:
+            self.error_var.set(str(ve))
+            return
+
         try:
             in_q = qty if self.is_in else 0.0
             out_q = 0.0 if self.is_in else qty
@@ -493,6 +574,7 @@ class EditTransactionDialog(tk.Toplevel):
                 notes=notes,
                 in_qty=in_q,
                 out_qty=out_q,
+                unit_price=unit_price,
             )
             if success:
                 if self.on_success:

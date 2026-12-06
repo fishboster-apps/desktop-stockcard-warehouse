@@ -23,6 +23,7 @@ class SyncController extends Controller
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.notes' => ['nullable', 'string'],
+            'items.*.latest_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.updated_at' => ['required', 'date'],
             'items.*.deleted_at' => ['nullable', 'date'],
 
@@ -37,6 +38,8 @@ class SyncController extends Controller
             'transactions.*.notes' => ['nullable', 'string'],
             'transactions.*.in_qty' => ['required', 'numeric', 'min:0'],
             'transactions.*.out_qty' => ['required', 'numeric', 'min:0'],
+            'transactions.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'transactions.*.total_price' => ['nullable', 'numeric', 'min:0'],
             'transactions.*.updated_at' => ['required', 'date'],
             'transactions.*.deleted_at' => ['nullable', 'date'],
         ]);
@@ -62,6 +65,7 @@ class SyncController extends Controller
                         'name' => $itemData['name'],
                         'unit' => $itemData['unit'] ?? null,
                         'notes' => $itemData['notes'] ?? null,
+                        'latest_price' => $itemData['latest_price'] ?? 0,
                         'updated_at' => $incomingUpdatedAt,
                     ]);
                     if ($incomingDeletedAt) {
@@ -77,6 +81,7 @@ class SyncController extends Controller
                             'name' => $itemData['name'],
                             'unit' => $itemData['unit'] ?? null,
                             'notes' => $itemData['notes'] ?? null,
+                            'latest_price' => $itemData['latest_price'] ?? $existing->latest_price ?? 0,
                             'updated_at' => $incomingUpdatedAt,
                             'deleted_at' => $incomingDeletedAt,
                         ])->save();
@@ -114,6 +119,8 @@ class SyncController extends Controller
                         'notes' => $transData['notes'] ?? null,
                         'in_qty' => $transData['in_qty'],
                         'out_qty' => $transData['out_qty'],
+                        'unit_price' => $transData['unit_price'] ?? 0,
+                        'total_price' => $transData['total_price'] ?? 0,
                         'user_id' => $user->id,
                         'created_at' => $ts,
                         'updated_at' => $ts,
@@ -132,6 +139,8 @@ class SyncController extends Controller
                             'notes' => $transData['notes'] ?? null,
                             'in_qty' => $transData['in_qty'],
                             'out_qty' => $transData['out_qty'],
+                            'unit_price' => $transData['unit_price'] ?? $existingTrans->unit_price ?? 0,
+                            'total_price' => $transData['total_price'] ?? $existingTrans->total_price ?? 0,
                             'updated_at' => $ts,
                             'deleted_at' => $deletedAt,
                         ])->save();

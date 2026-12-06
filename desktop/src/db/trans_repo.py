@@ -25,6 +25,8 @@ def create_transaction(
     notes: Optional[str] = None,
     in_qty: float = 0.0,
     out_qty: float = 0.0,
+    unit_price: float = 0.0,
+    total_price: Optional[float] = None,
 ) -> int:
     """Insert a new transaction and return its generated ID."""
     clean_date = date.strip()
@@ -35,6 +37,8 @@ def create_transaction(
     clean_notes = _normalize_str(notes)
     float_in = float(in_qty)
     float_out = float(out_qty)
+    float_unit_price = float(unit_price or 0.0)
+    float_total_price = float(total_price) if total_price is not None else (float_in + float_out) * float_unit_price
 
     if not clean_date:
         raise ValueError("Transaction date cannot be empty.")
@@ -51,13 +55,13 @@ def create_transaction(
         """
         INSERT INTO transactions (
             item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty,
-            uuid, sync_status, updated_at
+            unit_price, total_price, uuid, sync_status, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
         """,
         (
             item_id, clean_date, clean_desc, clean_dist, clean_exp, clean_batch,
-            clean_notes, float_in, float_out, trans_uuid, now_utc,
+            clean_notes, float_in, float_out, float_unit_price, float_total_price, trans_uuid, now_utc,
         ),
     )
     conn.commit()
@@ -89,6 +93,9 @@ def create_transactions_bulk(
             clean_notes = _normalize_str(r.get("notes"))
             float_in = float(r.get("in_qty", 0.0))
             float_out = float(r.get("out_qty", 0.0))
+            float_unit_price = float(r.get("unit_price", 0.0) or 0.0)
+            raw_total = r.get("total_price")
+            float_total_price = float(raw_total) if raw_total is not None else (float_in + float_out) * float_unit_price
 
             if not clean_date:
                 raise ValueError("Transaction date cannot be empty.")
@@ -104,13 +111,13 @@ def create_transactions_bulk(
                 """
                 INSERT INTO transactions (
                     item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty,
-                    uuid, sync_status, updated_at
+                    unit_price, total_price, uuid, sync_status, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
                     r["item_id"], clean_date, clean_desc, clean_dist, clean_exp, clean_batch,
-                    clean_notes, float_in, float_out, trans_uuid, now_utc,
+                    clean_notes, float_in, float_out, float_unit_price, float_total_price, trans_uuid, now_utc,
                 ),
             )
             created_ids.append(cursor.lastrowid)  # type: ignore[arg-type]
@@ -129,6 +136,8 @@ def update_transaction(
     notes: Optional[str] = None,
     in_qty: float = 0.0,
     out_qty: float = 0.0,
+    unit_price: Optional[float] = None,
+    total_price: Optional[float] = None,
 ) -> bool:
     """Update an existing transaction. Returns True if row was updated."""
     clean_date = date.strip()
@@ -139,6 +148,8 @@ def update_transaction(
     clean_notes = _normalize_str(notes)
     float_in = float(in_qty)
     float_out = float(out_qty)
+    float_unit_price = float(unit_price or 0.0)
+    float_total_price = float(total_price) if total_price is not None else (float_in + float_out) * float_unit_price
 
     if not clean_date:
         raise ValueError("Transaction date cannot be empty.")
@@ -149,6 +160,23 @@ def update_transaction(
 
     now_utc = datetime.now(timezone.utc).isoformat()
     cursor = conn.cursor()
+    if unit_price is not None:
+        float_unit_price = float(unit_price)
+        float_total_price = float(total_price) if total_price is not None else (float_in + float_out) * float_unit_price
+        cursor.execute(
+            """
+            UPDATE transactions
+            SET date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?, notes = ?,
+                in_qty = ?, out_qty = ?, unit_price = ?, total_price = ?, updated_at = ?, sync_status = 'pending'
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (
+                clean_date, clean_desc, clean_dist, clean_exp, clean_batch, clean_notes,
+                float_in, float_out, float_unit_price, float_total_price, now_utc, trans_id,
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
     cursor.execute(
         """
         UPDATE transactions
@@ -208,7 +236,7 @@ def get_transaction_by_id(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM transactions
         WHERE id = ?
         """,
@@ -229,7 +257,7 @@ def get_all_transactions_ordered(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM transactions
         WHERE item_id = ?
         ORDER BY date ASC, CASE WHEN in_qty > 0 THEN 0 ELSE 1 END ASC, id ASC
@@ -251,9 +279,9 @@ def get_recent_transactions(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM (
-            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
             FROM transactions
             WHERE item_id = ?
             ORDER BY date DESC, CASE WHEN in_qty > 0 THEN 1 ELSE 0 END DESC, id DESC
@@ -318,7 +346,7 @@ def get_transactions_in_period(
         params = [item_id, start_date.strip(), end_date.strip()] + [f"%{k}%" for k in keywords]
         cursor.execute(
             f"""
-            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
             FROM transactions
             WHERE item_id = ? AND date >= ? AND date <= ? AND ({or_clauses})
             ORDER BY date ASC, CASE WHEN in_qty > 0 THEN 0 ELSE 1 END ASC, id ASC
@@ -328,7 +356,7 @@ def get_transactions_in_period(
     else:
         cursor.execute(
             """
-            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty
+            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
             FROM transactions
             WHERE item_id = ? AND date >= ? AND date <= ?
             ORDER BY date ASC, CASE WHEN in_qty > 0 THEN 0 ELSE 1 END ASC, id ASC
