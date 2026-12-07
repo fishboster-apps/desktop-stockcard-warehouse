@@ -455,16 +455,6 @@ class BulkTransactionDialog(tk.Toplevel):
         table_container = ttk.Frame(main_frame)
         table_container.pack(side="top", fill="both", expand=True, pady=(0, 8))
 
-        adv_bar = ttk.Frame(table_container)
-        adv_bar.pack(fill="x", pady=(0, 4))
-        self.show_price_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            adv_bar,
-            text="Opsi Lanjutan: Tampilkan Kolom Harga",
-            variable=self.show_price_var,
-            command=self._toggle_price_column,
-        ).pack(side="right")
-
         # Table Column Headers (22px right padding to compensate for scrollbar)
         self.col_header = ttk.Frame(table_container, padding=(4, 4, 22, 4))
         self.col_header.pack(fill="x")
@@ -475,8 +465,9 @@ class BulkTransactionDialog(tk.Toplevel):
             col_header.columnconfigure(1, weight=1)
             col_header.columnconfigure(2, weight=0, minsize=120)
             col_header.columnconfigure(3, weight=0, minsize=90)
-            col_header.columnconfigure(4, weight=0, minsize=150)
-            col_header.columnconfigure(5, weight=0, minsize=35)
+            col_header.columnconfigure(4, weight=0, minsize=0)
+            col_header.columnconfigure(5, weight=0, minsize=150)
+            col_header.columnconfigure(6, weight=0, minsize=35)
 
             ttk.Label(col_header, text="No", font=FONT_BODY_BOLD, anchor="center").grid(
                 row=0, column=0, padx=(0, 6), sticky="ew"
@@ -491,20 +482,21 @@ class BulkTransactionDialog(tk.Toplevel):
                 row=0, column=3, padx=(0, 8), sticky="ew"
             )
             ttk.Label(col_header, text="Catatan", font=FONT_BODY_BOLD, anchor="w").grid(
-                row=0, column=4, padx=(0, 8), sticky="ew"
+                row=0, column=5, padx=(0, 8), sticky="ew"
             )
             ttk.Label(col_header, text="Aksi", font=FONT_BODY_BOLD, anchor="center").grid(
-                row=0, column=5, sticky="ew"
+                row=0, column=6, sticky="ew"
             )
-            self._price_col_idx = 6
+            self._price_col_idx = 4
         else:
             col_header.columnconfigure(0, weight=0, minsize=40)
             col_header.columnconfigure(1, weight=1)
             col_header.columnconfigure(2, weight=0, minsize=110)
             col_header.columnconfigure(3, weight=0, minsize=120)
             col_header.columnconfigure(4, weight=0, minsize=90)
-            col_header.columnconfigure(5, weight=0, minsize=120)
-            col_header.columnconfigure(6, weight=0, minsize=35)
+            col_header.columnconfigure(5, weight=0, minsize=0)
+            col_header.columnconfigure(6, weight=0, minsize=120)
+            col_header.columnconfigure(7, weight=0, minsize=35)
 
             ttk.Label(col_header, text="No", font=FONT_BODY_BOLD, anchor="center").grid(
                 row=0, column=0, padx=(0, 6), sticky="ew"
@@ -522,17 +514,17 @@ class BulkTransactionDialog(tk.Toplevel):
                 row=0, column=4, padx=(0, 8), sticky="ew"
             )
             ttk.Label(col_header, text="Catatan", font=FONT_BODY_BOLD, anchor="w").grid(
-                row=0, column=5, padx=(0, 8), sticky="ew"
+                row=0, column=6, padx=(0, 8), sticky="ew"
             )
             ttk.Label(col_header, text="Aksi", font=FONT_BODY_BOLD, anchor="center").grid(
-                row=0, column=6, sticky="ew"
+                row=0, column=7, sticky="ew"
             )
-            self._price_col_idx = 7
+            self._price_col_idx = 5
 
         self.price_header_lbl = ttk.Label(
             col_header, text="Harga (Rp)", font=FONT_BODY_BOLD, anchor="e"
         )
-        self.price_header_lbl.grid(row=0, column=self._price_col_idx, padx=(8, 0), sticky="ew")
+        self.price_header_lbl.grid(row=0, column=self._price_col_idx, padx=(0, 8), sticky="ew")
         self.price_header_lbl.grid_remove()
 
         # Scrollable Canvas
@@ -556,6 +548,17 @@ class BulkTransactionDialog(tk.Toplevel):
         self.canvas.bind("<MouseWheel>", self._on_mousewheel)
         self.rows_frame.bind("<MouseWheel>", self._on_mousewheel)
         canvas_frame.bind("<MouseWheel>", self._on_mousewheel)
+
+        # Tampilkan Harga checkbox right above Add Row Button
+        adv_bar = ttk.Frame(table_container)
+        adv_bar.pack(fill="x", pady=(6, 0))
+        self.show_price_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            adv_bar,
+            text="Tampilkan Harga",
+            variable=self.show_price_var,
+            command=self._toggle_price_column,
+        ).pack(side="left")
 
         # Add Row Button directly below table
         btn_bar = ttk.Frame(table_container)
@@ -781,8 +784,9 @@ class BulkTransactionDialog(tk.Toplevel):
             row_frame.columnconfigure(1, weight=1)
             row_frame.columnconfigure(2, weight=0, minsize=120)
             row_frame.columnconfigure(3, weight=0, minsize=90)
-            row_frame.columnconfigure(4, weight=0, minsize=150)
-            row_frame.columnconfigure(5, weight=0, minsize=35)
+            row_frame.columnconfigure(4, weight=0, minsize=95 if self.show_price_var.get() else 0)
+            row_frame.columnconfigure(5, weight=0, minsize=150)
+            row_frame.columnconfigure(6, weight=0, minsize=35)
 
             no_lbl = ttk.Label(row_frame, text=str(idx), anchor="center", font=FONT_BODY)
             no_lbl.grid(row=0, column=0, padx=(0, 6), sticky="ew")
@@ -808,7 +812,7 @@ class BulkTransactionDialog(tk.Toplevel):
             qty_entry.bind("<KeyRelease>", lambda e: self._update_summary())
 
             notes_entry = ttk.Entry(row_frame, width=15, font=FONT_BODY)
-            notes_entry.grid(row=0, column=4, padx=(0, 8), sticky="ew")
+            notes_entry.grid(row=0, column=5, padx=(0, 8), sticky="ew")
 
             del_btn = ttk.Button(
                 row_frame,
@@ -818,7 +822,7 @@ class BulkTransactionDialog(tk.Toplevel):
                 takefocus=False,
                 command=lambda f=row_frame: self._remove_row(f),
             )
-            del_btn.grid(row=0, column=5, sticky="ew")
+            del_btn.grid(row=0, column=6, sticky="ew")
 
             exp_entry = None
         else:
@@ -827,8 +831,9 @@ class BulkTransactionDialog(tk.Toplevel):
             row_frame.columnconfigure(2, weight=0, minsize=110)
             row_frame.columnconfigure(3, weight=0, minsize=120)
             row_frame.columnconfigure(4, weight=0, minsize=90)
-            row_frame.columnconfigure(5, weight=0, minsize=120)
-            row_frame.columnconfigure(6, weight=0, minsize=35)
+            row_frame.columnconfigure(5, weight=0, minsize=95 if self.show_price_var.get() else 0)
+            row_frame.columnconfigure(6, weight=0, minsize=120)
+            row_frame.columnconfigure(7, weight=0, minsize=35)
 
             no_lbl = ttk.Label(row_frame, text=str(idx), anchor="center", font=FONT_BODY)
             no_lbl.grid(row=0, column=0, padx=(0, 6), sticky="ew")
@@ -857,7 +862,7 @@ class BulkTransactionDialog(tk.Toplevel):
             qty_entry.bind("<KeyRelease>", lambda e: self._update_summary())
 
             notes_entry = ttk.Entry(row_frame, width=12, font=FONT_BODY)
-            notes_entry.grid(row=0, column=5, padx=(0, 8), sticky="ew")
+            notes_entry.grid(row=0, column=6, padx=(0, 8), sticky="ew")
 
             del_btn = ttk.Button(
                 row_frame,
@@ -867,10 +872,10 @@ class BulkTransactionDialog(tk.Toplevel):
                 takefocus=False,
                 command=lambda f=row_frame: self._remove_row(f),
             )
-            del_btn.grid(row=0, column=6, sticky="ew")
+            del_btn.grid(row=0, column=7, sticky="ew")
 
         price_entry = ttk.Entry(row_frame, width=11, font=FONT_BODY, justify="right")
-        price_entry.grid(row=0, column=self._price_col_idx, padx=(8, 0), sticky="ew")
+        price_entry.grid(row=0, column=self._price_col_idx, padx=(0, 8), sticky="ew")
         make_numeric_entry(price_entry)
         if not self.show_price_var.get():
             price_entry.grid_remove()
@@ -1028,12 +1033,13 @@ class BulkTransactionDialog(tk.Toplevel):
         return valid_rows
 
     def _on_row_item_changed(self, row_dict: Dict[str, Any]) -> None:
-        """Auto-fill row price from item's latest_price when an item is selected."""
+        """Auto-fill row price from item's latest_price (> 0) when an item is selected."""
         item = self._find_item_by_display(row_dict["item_combo"].get())
         price_entry = row_dict.get("price_entry")
         if item and price_entry and not price_entry.get().strip():
             lp = float(item.get("latest_price") or 0.0)
-            price_entry.insert(0, format_number_id(lp) if lp else "0")
+            if lp > 0:
+                price_entry.insert(0, format_number_id(lp))
 
     def _toggle_price_column(self) -> None:
         """Show or hide the optional unit price column across header and all rows."""
