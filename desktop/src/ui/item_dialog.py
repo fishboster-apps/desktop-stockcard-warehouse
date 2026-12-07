@@ -123,9 +123,8 @@ class ItemDialog(tk.Toplevel):
 
         self._adv_toggle = ttk.Label(
             container,
-            text="▶ Opsi Lanjutan (Harga Acuan)",
+            text="▶ Opsi Lanjutan",
             font=FONT_BODY_BOLD,
-            foreground="#1976D2",
             cursor="hand2",
         )
         self._adv_toggle.pack(anchor="w", pady=(8, 0))
@@ -145,11 +144,11 @@ class ItemDialog(tk.Toplevel):
             exp = not self._adv_expanded.get()
             self._adv_expanded.set(exp)
             if exp:
-                self._adv_toggle.config(text="▼ Opsi Lanjutan (Harga Acuan)")
+                self._adv_toggle.config(text="▼ Opsi Lanjutan")
                 self._adv_frame.pack(fill="x", after=self._adv_toggle)
                 self.geometry("460x410")
             else:
-                self._adv_toggle.config(text="▶ Opsi Lanjutan (Harga Acuan)")
+                self._adv_toggle.config(text="▶ Opsi Lanjutan")
                 self._adv_frame.pack_forget()
                 self.geometry("460x355")
 

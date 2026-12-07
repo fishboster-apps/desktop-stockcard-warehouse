@@ -23,19 +23,20 @@ def _attach_advanced_price_section(
     dialog: tk.Toplevel,
     container: ttk.Frame,
     default_price: float,
+    qty_var: tk.StringVar,
     base_width: int = 500,
     base_height: int = 490,
 ) -> tuple[tk.StringVar, ttk.Entry, Callable[[], None]]:
-    """Attach a collapsed-by-default 'Opsi Lanjutan (Harga Satuan)' section to a transaction dialog."""
+    """Attach a collapsed-by-default 'Opsi Lanjutan' section with Harga Satuan & Total Harga."""
     is_expanded = tk.BooleanVar(value=False)
     initial_text = format_number_id(default_price) if default_price else "0"
     price_var = tk.StringVar(value=initial_text)
+    total_var = tk.StringVar(value="0")
 
     toggle_btn = ttk.Label(
         container,
-        text="▶ Opsi Lanjutan (Harga Satuan)",
+        text="▶ Opsi Lanjutan",
         font=FONT_BODY_BOLD,
-        foreground="#1976D2",
         cursor="hand2",
     )
     toggle_btn.pack(anchor="w", pady=(8, 0))
@@ -47,17 +48,41 @@ def _attach_advanced_price_section(
     price_entry = ttk.Entry(adv_frame, textvariable=price_var, font=FONT_BODY, justify="right")
     price_entry.grid(row=0, column=1, sticky="ew", pady=6, padx=(10, 0))
     make_numeric_entry(price_entry)
+
+    ttk.Label(adv_frame, text="Total Harga (Rp):", font=FONT_BODY_BOLD).grid(
+        row=1, column=0, sticky="w", pady=6
+    )
+    total_entry = ttk.Entry(
+        adv_frame, textvariable=total_var, font=FONT_BODY, justify="right", state="readonly"
+    )
+    total_entry.grid(row=1, column=1, sticky="ew", pady=6, padx=(10, 0))
     adv_frame.columnconfigure(1, weight=1)
+
+    def _recalc_total(*_args) -> None:
+        try:
+            q = parse_number_id(qty_var.get().strip()) if qty_var.get().strip() else 0.0
+        except ValueError:
+            q = 0.0
+        try:
+            p = parse_number_id(price_var.get().strip()) if price_var.get().strip() else 0.0
+        except ValueError:
+            p = 0.0
+        tot = max(0.0, q * p)
+        total_var.set(format_number_id(tot) if tot > 0 else "0")
+
+    qty_var.trace_add("write", _recalc_total)
+    price_var.trace_add("write", _recalc_total)
+    _recalc_total()
 
     def _toggle(_event=None) -> None:
         expanded = not is_expanded.get()
         is_expanded.set(expanded)
         if expanded:
-            toggle_btn.config(text="▼ Opsi Lanjutan (Harga Satuan)")
+            toggle_btn.config(text="▼ Opsi Lanjutan")
             adv_frame.pack(fill="x", after=toggle_btn)
-            dialog.geometry(f"{base_width}x{base_height + 55}")
+            dialog.geometry(f"{base_width}x{base_height + 90}")
         else:
-            toggle_btn.config(text="▶ Opsi Lanjutan (Harga Satuan)")
+            toggle_btn.config(text="▶ Opsi Lanjutan")
             adv_frame.pack_forget()
             dialog.geometry(f"{base_width}x{base_height}")
 
@@ -199,7 +224,7 @@ class TransactionDialog(tk.Toplevel):
         # Collapsible Opsi Lanjutan (Harga Satuan)
         default_price = float(self.item.get("latest_price") or 0.0)
         self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
-            self, container, default_price=default_price
+            self, container, default_price=default_price, qty_var=self.qty_var
         )
 
         # Inline Error Message
@@ -468,7 +493,7 @@ class EditTransactionDialog(tk.Toplevel):
         # Collapsible Opsi Lanjutan (Harga Satuan)
         default_price = float(self.trans_data.get("unit_price") or 0.0)
         self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
-            self, container, default_price=default_price
+            self, container, default_price=default_price, qty_var=self.qty_var
         )
 
         # Error label

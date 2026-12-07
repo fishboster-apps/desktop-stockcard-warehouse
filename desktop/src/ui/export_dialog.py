@@ -354,7 +354,6 @@ class ExportDialog(tk.Toplevel):
             scope_frame,
             text="▶ Opsi Lanjutan",
             font=FONT_BODY_BOLD,
-            foreground="#1976D2",
             cursor="hand2",
         )
         self._adv_toggle.pack(anchor="w", pady=(6, 0))

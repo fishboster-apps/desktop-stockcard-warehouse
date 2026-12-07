@@ -874,7 +874,11 @@ class MainWindow(ttk.Frame):
         show_up = self._show_unit_price_var.get()
         show_tp = self._show_total_price_var.get()
 
-        cols = ["date", "desc", "dist", "batch", "in", "out"]
+        cols = ["date", "desc", "dist", "batch"]
+        if in_on:
+            cols.append("in")
+        if out_on:
+            cols.append("out")
         if in_on and out_on:
             cols.append("balance")
         if show_up:
