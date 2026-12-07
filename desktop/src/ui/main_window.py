@@ -188,9 +188,8 @@ class MainWindow(ttk.Frame):
         self._apply_placeholder()
 
         # Row 2: Subtitle status directly under search bar (Exact height 20px)
-        row2 = ttk.Frame(header_frame, height=20)
-        row2.pack(fill="x", pady=(6, 0))
-        row2.pack_propagate(False)
+        row2 = ttk.Frame(header_frame)
+        row2.pack(fill="x", pady=(4, 2))
 
         self.left_sub_lbl = ttk.Label(
             row2,
@@ -332,9 +331,8 @@ class MainWindow(ttk.Frame):
         self.btn_bulk = self.btn_bulk_in
 
         # Row 2: Subtitle text matching left pane's subtitle baseline (Exact height 20px)
-        row2 = ttk.Frame(header_frame, height=20)
-        row2.pack(fill="x", pady=(6, 0))
-        row2.pack_propagate(False)
+        row2 = ttk.Frame(header_frame)
+        row2.pack(fill="x", pady=(4, 2))
 
         self.item_sub_lbl = ttk.Label(
             row2,
@@ -349,15 +347,14 @@ class MainWindow(ttk.Frame):
         self._show_unit_price_var = tk.BooleanVar(value=False)
         self._show_total_price_var = tk.BooleanVar(value=False)
 
-        self.filter_btn = ttk.Label(
+        self.filter_btn = ttk.Button(
             row2,
-            text="Filter ▾",
-            font=FONT_BODY,
-            foreground="#1976D2",
-            cursor="hand2",
+            text="▽",
+            width=3,
+            command=self._show_trans_filter_menu,
+            state="disabled",
         )
         self.filter_btn.pack(side="right", anchor="e")
-        self.filter_btn.bind("<Button-1>", self._show_trans_filter_menu)
 
         # Transactions Treeview Table
         tree_frame = ttk.Frame(parent)
@@ -702,6 +699,7 @@ class MainWindow(ttk.Frame):
         self.edit_item_btn.config(state="normal")
         self.del_item_btn.config(state="normal")
         self.btn_in.config(state="normal")
+        self.filter_btn.config(state="normal")
         self.btn_out.config(state="normal")
 
         # Update Right Header Title
@@ -716,6 +714,7 @@ class MainWindow(ttk.Frame):
         self.edit_item_btn.config(state="disabled")
         self.del_item_btn.config(state="disabled")
         self.btn_in.config(state="disabled")
+        self.filter_btn.config(state="disabled")
         self.btn_out.config(state="disabled")
         self.item_info_lbl.config(text="Riwayat Transaksi")
         self.item_sub_lbl.config(text="Pilih item di sebelah kiri untuk melihat riwayat mutasi.")
@@ -886,7 +885,7 @@ class MainWindow(ttk.Frame):
         self.trans_tree["displaycolumns"] = tuple(cols)
 
         is_modified = (not in_on) or (not out_on) or show_up or show_tp
-        self.filter_btn.config(text="Filter • ▾" if is_modified else "Filter ▾")
+        self.filter_btn.config(text="▽•" if is_modified else "▽")
 
     def _update_pagination_ui(self) -> None:
         """Update pagination button states and page indicator label."""
