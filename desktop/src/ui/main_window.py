@@ -395,11 +395,13 @@ class MainWindow(ttk.Frame):
         self.trans_tree.tag_configure("negative", foreground="#D32F2F")
 
         # Scrollbars
+        h_scroll = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.trans_tree.xview)
         v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.trans_tree.yview)
-        self.trans_tree.configure(yscrollcommand=v_scroll.set)
+        self.trans_tree.configure(xscrollcommand=h_scroll.set, yscrollcommand=v_scroll.set)
 
-        self.trans_tree.pack(side="left", fill="both", expand=True)
+        h_scroll.pack(side="bottom", fill="x")
         v_scroll.pack(side="right", fill="y")
+        self.trans_tree.pack(side="left", fill="both", expand=True)
 
         self.trans_tree.bind("<<TreeviewSelect>>", self._on_trans_selected)
         self.trans_tree.bind("<Double-1>", lambda e: self._on_edit_trans())
