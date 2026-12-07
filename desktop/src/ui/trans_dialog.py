@@ -221,11 +221,14 @@ class TransactionDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
-        # Collapsible Opsi Lanjutan (Harga Satuan)
-        default_price = float(self.item.get("latest_price") or 0.0)
-        self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
-            self, container, default_price=default_price, qty_var=self.qty_var
-        )
+        # Collapsible Opsi Lanjutan (khusus Bahan Baku)
+        if is_raw:
+            default_price = float(self.item.get("latest_price") or 0.0)
+            self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
+                self, container, default_price=default_price, qty_var=self.qty_var
+            )
+        else:
+            self.price_var = tk.StringVar(value="0")
 
         # Inline Error Message
         self.error_var = tk.StringVar()
@@ -490,11 +493,14 @@ class EditTransactionDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
-        # Collapsible Opsi Lanjutan (Harga Satuan)
-        default_price = float(self.trans_data.get("unit_price") or 0.0)
-        self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
-            self, container, default_price=default_price, qty_var=self.qty_var
-        )
+        # Collapsible Opsi Lanjutan (khusus Bahan Baku)
+        if self.item.get("type") == "RAW_MATERIAL":
+            default_price = float(self.trans_data.get("unit_price") or 0.0)
+            self.price_var, self.price_entry, self._toggle_advanced = _attach_advanced_price_section(
+                self, container, default_price=default_price, qty_var=self.qty_var
+            )
+        else:
+            self.price_var = tk.StringVar(value="0")
 
         # Error label
         self.error_var = tk.StringVar()

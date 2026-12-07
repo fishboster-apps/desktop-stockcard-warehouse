@@ -45,7 +45,9 @@ class TransactionService:
 
     @staticmethod
     def _resolve_unit_price(item: Dict[str, Any], unit_price: Optional[float]) -> float:
-        """Return explicit unit_price (>= 0) or fallback to item's latest_price (default 0)."""
+        """Return explicit unit_price (>= 0) or fallback to latest_price; always 0 for FINISHED_GOODS."""
+        if item.get("type") != "RAW_MATERIAL":
+            return 0.0
         if unit_price is None:
             return float(item.get("latest_price") or 0.0)
         try:
@@ -99,7 +101,7 @@ class TransactionService:
             unit_price=resolved_price,
             total_price=total_price,
         )
-        if unit_price is not None and resolved_price != float(item.get("latest_price") or 0.0):
+        if unit_price is not None and item.get("type") == "RAW_MATERIAL" and resolved_price != float(item.get("latest_price") or 0.0):
             item_repo.update_item(
                 conn=conn,
                 item_id=item_id,
@@ -191,7 +193,9 @@ class TransactionService:
         final_dist = distribution if item_type == "FINISHED_GOODS" else None
         final_exp = exp if item_type == "RAW_MATERIAL" else None
         validated_price = (
-            self._resolve_unit_price(item or {}, unit_price) if unit_price is not None else None
+            self._resolve_unit_price(item or {}, unit_price)
+            if unit_price is not None and item_type == "RAW_MATERIAL"
+            else (0.0 if item_type != "RAW_MATERIAL" else None)
         )
 
         return trans_repo.update_transaction(
@@ -445,7 +449,7 @@ class TransactionService:
             for r in valid_rows:
                 if r["_raw_price"] is not None:
                     it = r["_item"]
-                    if r["unit_price"] != float(it.get("latest_price") or 0.0):
+                    if it.get("type") == "RAW_MATERIAL" and r["unit_price"] != float(it.get("latest_price") or 0.0):
                         item_repo.update_item(
                             conn=conn,
                             item_id=r["item_id"],

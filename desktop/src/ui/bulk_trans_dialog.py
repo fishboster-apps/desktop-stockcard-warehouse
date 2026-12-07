@@ -549,16 +549,17 @@ class BulkTransactionDialog(tk.Toplevel):
         self.rows_frame.bind("<MouseWheel>", self._on_mousewheel)
         canvas_frame.bind("<MouseWheel>", self._on_mousewheel)
 
-        # Tampilkan Harga checkbox right above Add Row Button
+        # Tampilkan Harga checkbox right above Add Row Button (khusus Bahan Baku)
         adv_bar = ttk.Frame(table_container)
-        adv_bar.pack(fill="x", pady=(6, 0))
         self.show_price_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            adv_bar,
-            text="Tampilkan Harga",
-            variable=self.show_price_var,
-            command=self._toggle_price_column,
-        ).pack(side="left")
+        if not is_finished:
+            adv_bar.pack(fill="x", pady=(6, 0))
+            ttk.Checkbutton(
+                adv_bar,
+                text="Tampilkan Harga",
+                variable=self.show_price_var,
+                command=self._toggle_price_column,
+            ).pack(side="left")
 
         # Add Row Button directly below table
         btn_bar = ttk.Frame(table_container)
@@ -980,24 +981,31 @@ class BulkTransactionDialog(tk.Toplevel):
             r["no_lbl"].configure(text=str(i))
             self._bind_row_navigation(r, i - 1)
 
+    def _find_item_by_display(self, raw_text: str) -> Optional[Dict[str, Any]]:
+        """Find matching item dict from display text, name, or code."""
+        chosen_disp = (raw_text or "").strip()
+        if not chosen_disp:
+            return None
+        item = self.display_to_item.get(chosen_disp)
+        if item:
+            return item
+        lower_disp = chosen_disp.lower()
+        for disp_text, it in self.display_to_item.items():
+            if (
+                lower_disp == disp_text.lower()
+                or lower_disp == it.get("name", "").lower()
+                or lower_disp == (it.get("code") or "").lower()
+            ):
+                return it
+        return None
+
     def _extract_rows(self) -> List[Dict[str, Any]]:
         """Extract and parse valid rows with a chosen item and qty > 0."""
         valid_rows: List[Dict[str, Any]] = []
         is_finished = self.category == "FINISHED_GOODS"
 
         for r in self.row_widgets:
-            chosen_disp = r["item_combo"].get().strip()
-            item = self.display_to_item.get(chosen_disp)
-            if not item:
-                # Try finding by name or code if typed directly
-                for disp_text, it in self.display_to_item.items():
-                    if (
-                        chosen_disp.lower() == disp_text.lower()
-                        or chosen_disp.lower() == it.get("name", "").lower()
-                        or chosen_disp.lower() == it.get("code", "").lower()
-                    ):
-                        item = it
-                        break
+            item = self._find_item_by_display(r["item_combo"].get())
 
             raw_qty = r["qty_entry"].get().strip()
             if not item and not raw_qty:

@@ -13,7 +13,7 @@ StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop of
 
 ## 2. Requirements
 ### 2.1. Fungsional
-- **Cakupan Item:** Pelacakan harga (`latest_price`, `unit_price`, `total_price`) berlaku untuk seluruh item (**Bahan Baku / `RAW_MATERIAL`** maupun **Produk Jadi / `FINISHED_GOODS`**).
+- **Cakupan Item:** Pelacakan harga (`latest_price`, `unit_price`, `total_price`) dan opsi tampilan/ekspor harga dikhususkan untuk **Bahan Baku (`RAW_MATERIAL`)** guna menghitung pengeluaran produksi. **Produk Jadi (`FINISHED_GOODS`)** tetap murni mencatat persediaan tanpa input atau kolom harga (field DB tetap ada dengan default `0` untuk keseragaman skema).
 - **Harga Acuan (`latest_price`) & Nilai Default:**
   - Setiap master item memiliki `latest_price` dengan nilai default `0`.
   - Transaksi tetap dapat disimpan meskipun harga masih `0` (agar tidak menghambat pencatatan kartu stok).
@@ -158,13 +158,15 @@ Pengelompokan opsi pada [export_dialog.py](file:///d:/SandBox/Antigravity/stockC
 | **Primer** | `Lewati item tanpa mutasi transaksi & saldo awal 0` | **ON** | Selalu aktif. |
 | **Primer** | `Sertakan sheet Ringkasan (Rekapitulasi)` | **ON** | Terkunci **ON (`disabled`)** jika *Hanya cetak sheet Ringkasan* = **ON**. |
 | **Opsi Lanjutan** *(Collapsed)* | `Hanya cetak sheet Ringkasan (tanpa detail kartu stok)` | **OFF** | Jika **ON**: kunci *Sertakan sheet Ringkasan* = **ON (`disabled`)** & **disable** *Pisahkan tabel per bulan*. Jika Scope = `SELECTED` (1 item): **OFF & `disabled`**. |
-| **Opsi Lanjutan** *(Collapsed)* | `Sertakan Data Harga & Pengeluaran` | **OFF** | Selalu dapat dicentang untuk `SELECTED`, `FINISHED_GOODS`, `RAW_MATERIAL`, maupun `BOTH`. |
+| **Opsi Lanjutan** *(Collapsed)* | `Sertakan Data Harga & Pengeluaran` | **OFF** | Aktif untuk `RAW_MATERIAL`, `BOTH`, atau `SELECTED` (Bahan Baku); otomatis **OFF & `disabled`** jika Scope = `FINISHED_GOODS` atau `SELECTED` (Produk Jadi). |
 | **Opsi Lanjutan** *(Collapsed)* | `Pisahkan tabel per bulan` | **ON** | **`disabled`** jika Periode = `MONTHLY` atau jika *Hanya cetak sheet Ringkasan* = **ON**. |
 
-### 8.3. Format Tampilan Harga di Excel
-- Gunakan format mata uang Indonesia (`#,##0`) agar rapi saat dicetak di kertas A4.
-- Pada sheet detail kartu stok (jika `include_price = ON`): tambahkan kolom `Harga Satuan` dan `Total Harga` di sisi kanan tabel mutasi, serta baris ringkasan `Total Pengeluaran (Keluar)` di bawah tabel.
-- Pada sheet Ringkasan (jika `include_price = ON`): tambahkan kolom `Total Pengeluaran (Rp)` per item dan baris `Grand Total Pengeluaran` di bagian bawah, disertai catatan kaki apabila terdapat transaksi Keluar dengan harga `Rp 0`.
+### 8.3. Format Tampilan Harga & Rumus di Excel
+- Gunakan format **Accounting Rp** (`_-"Rp"* #,##0_-;-"Rp"* #,##0_-;_-"Rp"* "-"_-;_-@_-`) serta warna header/kolom pembeda yang lembut pada kolom harga.
+- Pada sheet detail kartu stok:
+  - Kolom `Sisa` menggunakan rumus dinamis Excel (`=H6+F7-G7`, dst., dengan sel kosong `Masuk`/`Keluar` bernilai `0` berformat `"-"`) serta baris total `Sisa` menggunakan `=H6+F_total-G_total`.
+  - Jika `include_price = ON` (Bahan Baku): tambahkan kolom `Harga Satuan (Rp)` dan `Total Harga (Rp)` di sisi kanan tabel mutasi, serta letakkan total pengeluaran di baris `Total Masuk & Keluar` tepat di bawah kolom `Total Harga (Rp)` menggunakan formula `=SUMIF(..., ">0", ...)`.
+- Pada sheet Ringkasan (jika `include_price = ON`): tambahkan kolom `Harga Satuan (Rp)` (formula rata-rata tertimbang `=IF(Keluar>0, TotalHarga/Keluar, 0)`) dan `Total Harga (Rp)` per item, serta baris `TOTAL KESELURUHAN` dengan formula `=SUM(...)` pada kolom `Total Harga (Rp)` disertai catatan kaki apabila terdapat transaksi Keluar berharga `Rp 0`.
 
 ### 8.4. Popup Filter & Kolom Opsional Panel Riwayat Transaksi (`MainWindow`)
 - **Penempatan:** Tombol ikon ringkas di sebelah kanan teks petunjuk di atas tabel kanan (sejajar rata kanan dengan tepi tabel, tinggi seimbang dengan teks) tanpa menambah baris baru.

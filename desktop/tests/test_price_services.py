@@ -85,7 +85,7 @@ def test_sync_service_pushes_and_pulls_prices_with_v2_fallback(tmp_path: Path) -
     item_svc = ItemService(conn)
     trans_svc = TransactionService(conn)
 
-    item = item_svc.create_item("FINISHED_GOODS", "FG-01", "Produk", "Box", latest_price=25000.0)
+    item = item_svc.create_item("RAW_MATERIAL", "RM-01", "Bahan", "kg", latest_price=25000.0)
     trans_svc.record_out(item["id"], "2026-12-05", "Kirim", qty=2.0)
 
     mock_client = MagicMock()

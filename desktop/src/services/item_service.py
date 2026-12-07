@@ -37,6 +37,7 @@ class ItemService:
             raise ValueError(f"Tipe item tidak valid: {item_type}")
 
         conn = self._get_conn()
+        effective_price = float(latest_price or 0.0) if clean_type == "RAW_MATERIAL" else 0.0
         item_id = item_repo.create_item(
             conn=conn,
             item_type=clean_type,
@@ -44,7 +45,7 @@ class ItemService:
             name=clean_name,
             unit=unit,
             notes=notes,
-            latest_price=latest_price,
+            latest_price=effective_price,
         )
         item = item_repo.get_item_by_id(conn, item_id)
         assert item is not None
@@ -70,8 +71,13 @@ class ItemService:
         if not existing:
             raise ValueError(f"Item dengan ID {item_id} tidak ditemukan.")
 
+        effective_price = (
+            (0.0 if existing.get("type") != "RAW_MATERIAL" else latest_price)
+            if latest_price is not None
+            else None
+        )
         success = item_repo.update_item(
-            conn, item_id, code=code, name=clean_name, unit=unit, notes=notes, latest_price=latest_price
+            conn, item_id, code=code, name=clean_name, unit=unit, notes=notes, latest_price=effective_price
         )
         if not success:
             raise RuntimeError(f"Gagal memperbarui item ID {item_id}.")

@@ -53,19 +53,25 @@ def test_export_include_price_shows_expense_and_zero_note(tmp_path: Path) -> Non
     wb = openpyxl.load_workbook(out)
     ws_sum = wb["RINGKASAN"]
     sum_headers = [ws_sum.cell(row=5, column=c).value for c in range(1, ws_sum.max_column + 1)]
-    assert "Total Pengeluaran (Rp)" in sum_headers
-    assert ws_sum.cell(row=6, column=7).value == 30000.0
+    assert "Harga Satuan (Rp)" in sum_headers
+    assert "Total Harga (Rp)" in sum_headers
+    assert str(ws_sum.cell(row=6, column=7).value).startswith("=IF(")
+    assert ws_sum.cell(row=6, column=8).value == 30000.0
+    assert "Rp" in str(ws_sum.cell(row=6, column=8).number_format)
 
     ws_item = wb["RM-01"]
     item_headers = [ws_item.cell(row=5, column=c).value for c in range(1, ws_item.max_column + 1)]
     assert "Harga Satuan (Rp)" in item_headers
     assert "Total Harga (Rp)" in item_headers
+    assert ws_item["H7"].value == "=H6+F7-G7"
+    assert ws_item["I8"].value == 10000.0
+    assert ws_item["J8"].value == 30000.0
+    assert str(ws_item["J10"].value).startswith("=SUMIF(")
 
     all_texts = [
         str(ws_item.cell(row=r, column=1).value or "")
         for r in range(1, ws_item.max_row + 1)
     ]
-    assert any("Total Pengeluaran (Keluar)" in t for t in all_texts)
     assert any("harga Rp 0" in t for t in all_texts)
 
 

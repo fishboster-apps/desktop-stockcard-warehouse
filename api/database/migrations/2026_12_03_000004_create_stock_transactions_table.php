@@ -20,8 +20,11 @@ return new class extends Migration
             $table->text('notes')->nullable();
             $table->decimal('in_qty', 15, 4)->default(0);
             $table->decimal('out_qty', 15, 4)->default(0);
+            $table->decimal('unit_price', 15, 2)->default(0);
+            $table->decimal('total_price', 15, 2)->default(0);
             $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
+            $table->softDeletes();
 
             $table->foreign('item_uuid')->references('uuid')->on('items')->cascadeOnDelete();
             $table->index(['warehouse_id', 'updated_at']);

@@ -5,6 +5,7 @@ from unittest.mock import patch
 from src.services.item_service import ItemService
 from src.services.report_service import ReportService
 from src.services.trans_service import TransactionService
+from src.ui.bulk_trans_dialog import BulkTransactionDialog
 from src.ui.export_dialog import ExportDialog
 from src.ui.main_window import MainWindow
 from src.ui.trans_dialog import EditTransactionDialog, TransactionDialog
@@ -109,3 +110,24 @@ def test_main_window_filter_and_optional_price_columns(tk_root, db_conn) -> None
     assert "total_price" in cols
 
     win.destroy()
+
+
+def test_bulk_dialog_toggle_price_shows_all_rows_and_autofills(tk_root, db_conn) -> None:
+    item_svc = ItemService(db_conn)
+    trans_svc = TransactionService(db_conn)
+    item = item_svc.create_item("RAW_MATERIAL", "RM-1", "AERO2 (100 gr)", "Bag", latest_price=12000.0)
+
+    dlg = BulkTransactionDialog(tk_root, trans_svc, "RAW_MATERIAL", [item], "OUT")
+    assert len(dlg.row_widgets) == 3
+
+    for r in dlg.row_widgets:
+        r["item_combo"].set(item["name"])
+
+    dlg.show_price_var.set(True)
+    dlg._toggle_price_column()
+
+    for r in dlg.row_widgets:
+        assert r["price_entry"].winfo_manager() == "grid"
+        assert r["price_entry"].get() == "12.000"
+
+    dlg.destroy()

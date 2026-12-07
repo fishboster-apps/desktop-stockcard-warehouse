@@ -72,7 +72,7 @@ class ExportLoadingDialog(tk.Toplevel):
         self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _build_ui(self) -> None:
-        container = ttk.Frame(self, padding=20)
+        container = ttk.Frame(self, padding=(20, 14))
         container.pack(fill="both", expand=True)
 
         self.title_lbl = ttk.Label(
@@ -124,18 +124,20 @@ class ExportDialog(tk.Toplevel):
 
         self.bind("<Escape>", lambda e: self.destroy())
 
-    def _center_window(self, parent: tk.Widget, width: int = 560, height: int = 660) -> None:
+    def _center_window(self, parent: tk.Widget, width: int = 560, height: int = 0) -> None:
+        self.minsize(width, 0)
         self.update_idletasks()
+        req_h = max(height, self.winfo_reqheight())
         try:
             p_x = parent.winfo_rootx()
             p_y = parent.winfo_rooty()
             p_w = parent.winfo_width()
             p_h = parent.winfo_height()
             x = p_x + max(0, (p_w - width) // 2)
-            y = p_y + max(0, (p_h - height) // 2)
+            y = max(20, p_y + 24)
         except Exception:
             x, y = 200, 200
-        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.geometry(f"{width}x{req_h}+{x}+{y}")
 
     def _build_ui(self) -> None:
         now = datetime.now()
@@ -144,7 +146,7 @@ class ExportDialog(tk.Toplevel):
         default_start_date = f"{current_year:04d}-{current_month:02d}-01"
         default_end_date = now.strftime("%Y-%m-%d")
 
-        container = ttk.Frame(self, padding=20)
+        container = ttk.Frame(self, padding=(20, 14))
         container.pack(fill="both", expand=True)
 
         # Header Title
@@ -155,6 +157,21 @@ class ExportDialog(tk.Toplevel):
             font=FONT_BODY,
             foreground="#666666",
         ).pack(anchor="w", pady=(0, 12))
+
+        # Action Buttons packed first with side="bottom" (Anti-Cutoff Layout Pattern)
+        btn_frame = ttk.Frame(container)
+        btn_frame.pack(fill="x", side="bottom", pady=(10, 0))
+
+        self.cancel_btn = ttk.Button(btn_frame, text="Batal", style="Action.TButton", command=self.destroy)
+        self.cancel_btn.pack(side="right", padx=(8, 0))
+
+        self.export_btn = ttk.Button(
+            btn_frame,
+            text="📊 Mulai Ekspor Excel",
+            style="Action.TButton",
+            command=self._on_start_export,
+        )
+        self.export_btn.pack(side="right")
 
         # ----------------------------------------------------------------------
         # 1. Pilihan Periode Laporan
@@ -206,11 +223,11 @@ class ExportDialog(tk.Toplevel):
 
         ttk.Label(self.year_frame, text="Tahun: ", font=FONT_BODY).pack(side="left")
         self.year_var = tk.IntVar(value=current_year)
-        self.year_spin = ttk.Spinbox(
+        self.year_spin = ttk.Combobox(
             self.year_frame,
-            from_=2020,
-            to=2050,
             textvariable=self.year_var,
+            values=[str(y) for y in range(2020, 2051)],
+            state="readonly",
             width=8,
             font=FONT_BODY,
         )
@@ -253,7 +270,7 @@ class ExportDialog(tk.Toplevel):
         # ----------------------------------------------------------------------
         # 2. Filter Keterangan (Opsional)
         # ----------------------------------------------------------------------
-        filter_frame = ttk.LabelFrame(container, text=" Filter Keterangan / Mitra (Opsional) ", padding=10)
+        filter_frame = ttk.LabelFrame(container, text=" Filter Keterangan (Opsional) ", padding=10)
         filter_frame.pack(fill="x", pady=(0, 10))
 
         kw_row = ttk.Frame(filter_frame)
@@ -294,41 +311,40 @@ class ExportDialog(tk.Toplevel):
             default_scope = "FINISHED_GOODS"
 
         self.scope_var = tk.StringVar(value=default_scope)
-
+        self._scope_options: List[tuple[str, str]] = []
         if self.selected_item:
             code_display = f" [{self.selected_item['code']}]" if self.selected_item.get("code") else ""
-            item_lbl = f"Item Terpilih Saja: {self.selected_item['name']}{code_display}"
-            ttk.Radiobutton(
-                scope_frame,
-                text=item_lbl,
-                value="SELECTED",
-                variable=self.scope_var,
-                command=self._update_export_options_state,
-            ).pack(anchor="w", pady=2)
+            self._scope_options.append(
+                ("SELECTED", f"Item Terpilih Saja: {self.selected_item['name']}{code_display}")
+            )
+        self._scope_options.extend([
+            ("FINISHED_GOODS", "Semua Produk Jadi (1 File Excel)"),
+            ("RAW_MATERIAL", "Semua Bahan Baku (1 File Excel)"),
+            ("BOTH", "Seluruh Item (Produk Jadi & Bahan Baku - 2 File Terpisah)"),
+        ])
+        self._scope_label_to_val = {lbl: val for val, lbl in self._scope_options}
+        self._scope_val_to_label = {val: lbl for val, lbl in self._scope_options}
 
-        ttk.Radiobutton(
-            scope_frame,
-            text="Semua Produk Jadi (1 File Excel)",
-            value="FINISHED_GOODS",
-            variable=self.scope_var,
-            command=self._update_export_options_state,
-        ).pack(anchor="w", pady=2)
+        scope_row = ttk.Frame(scope_frame)
+        scope_row.pack(fill="x", pady=(0, 2))
+        ttk.Label(scope_row, text="Lingkup:", font=FONT_BODY).pack(side="left", padx=(0, 8))
+        self.scope_label_var = tk.StringVar(value=self._scope_val_to_label.get(default_scope, ""))
+        self.scope_cb = ttk.Combobox(
+            scope_row,
+            textvariable=self.scope_label_var,
+            values=[lbl for _, lbl in self._scope_options],
+            state="readonly",
+            font=FONT_BODY,
+        )
+        self.scope_cb.pack(side="left", fill="x", expand=True)
 
-        ttk.Radiobutton(
-            scope_frame,
-            text="Semua Bahan Baku (1 File Excel)",
-            value="RAW_MATERIAL",
-            variable=self.scope_var,
-            command=self._update_export_options_state,
-        ).pack(anchor="w", pady=2)
+        def _on_scope_cb_changed(_e=None) -> None:
+            val = self._scope_label_to_val.get(self.scope_label_var.get())
+            if val:
+                self.scope_var.set(val)
+            self._update_export_options_state()
 
-        ttk.Radiobutton(
-            scope_frame,
-            text="Seluruh Item (Produk Jadi & Bahan Baku - 2 File Terpisah)",
-            value="BOTH",
-            variable=self.scope_var,
-            command=self._update_export_options_state,
-        ).pack(anchor="w", pady=2)
+        self.scope_cb.bind("<<ComboboxSelected>>", _on_scope_cb_changed)
 
         ttk.Separator(scope_frame, orient="horizontal").pack(fill="x", pady=6)
 
@@ -391,30 +407,12 @@ class ExportDialog(tk.Toplevel):
             if exp:
                 self._adv_toggle.config(text="▼ Opsi Lanjutan")
                 self._adv_frame.pack(fill="x", after=self._adv_toggle)
-                self.geometry("560x735")
             else:
                 self._adv_toggle.config(text="▶ Opsi Lanjutan")
                 self._adv_frame.pack_forget()
-                self.geometry("560x660")
+            self.geometry("")
 
         self._adv_toggle.bind("<Button-1>", _toggle_adv)
-
-        # ----------------------------------------------------------------------
-        # 4. Action Buttons
-        # ----------------------------------------------------------------------
-        btn_frame = ttk.Frame(container)
-        btn_frame.pack(fill="x", side="bottom")
-
-        self.cancel_btn = ttk.Button(btn_frame, text="Batal", style="Action.TButton", command=self.destroy)
-        self.cancel_btn.pack(side="right", padx=(8, 0))
-
-        self.export_btn = ttk.Button(
-            btn_frame,
-            text="📊 Mulai Ekspor Excel",
-            style="Action.TButton",
-            command=self._on_start_export,
-        )
-        self.export_btn.pack(side="right")
 
         # Set initial widget states based on default period type (MONTHLY)
         self._on_period_type_changed()
@@ -442,6 +440,15 @@ class ExportDialog(tk.Toplevel):
             self.only_summary_cb.config(state="disabled")
         else:
             self.only_summary_cb.config(state="normal")
+
+        is_fg_only = scope == "FINISHED_GOODS" or (
+            scope == "SELECTED" and (self.selected_item or {}).get("type") != "RAW_MATERIAL"
+        )
+        if is_fg_only:
+            self.include_price_var.set(False)
+            self.include_price_cb.config(state="disabled")
+        else:
+            self.include_price_cb.config(state="normal")
 
         only_sum = self.only_summary_var.get()
         if only_sum:

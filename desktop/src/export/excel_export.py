@@ -49,6 +49,10 @@ ALIGN_RIGHT = Alignment(horizontal="right", vertical="center")
 NUMBER_FORMAT_INTEGER = "#,##0"
 NUMBER_FORMAT_DECIMAL = "#,##0.##"
 NUMBER_FORMAT_NO = "0"
+NUMBER_FORMAT_QTY_DASH = '#,##0;-#,##0;"-"'
+NUMBER_FORMAT_ACCOUNTING_RP = '_-"Rp"* #,##0_-;-"Rp"* #,##0_-;_-"Rp"* "-"_-;_-@_-'
+FILL_PRICE_HEADER = PatternFill(start_color="1E6B52", end_color="1E6B52", fill_type="solid")
+FILL_PRICE_CELL = PatternFill(start_color="F4FAF7", end_color="F4FAF7", fill_type="solid")
 NUMBER_FORMAT_QTY = "#,##0.##"
 
 
@@ -160,9 +164,9 @@ def populate_summary_sheet(
 
     # 1. Document Title (Row 1)
     if show_balance_cols:
-        end_col_letter = "I" if include_price else "H"
+        end_col_letter = "J" if include_price else "H"
     else:
-        end_col_letter = "G" if include_price else "F"
+        end_col_letter = "H" if include_price else "F"
     ws.merge_cells(f"A1:{end_col_letter}1")
     title_cell = ws["A1"]
     title_cell.value = "RINGKASAN REKAPITULASI KARTU STOK"
@@ -211,12 +215,13 @@ def populate_summary_sheet(
             ("Total Keluar", ALIGN_RIGHT),
         ]
     if include_price:
-        headers.append(("Total Pengeluaran (Rp)", ALIGN_RIGHT))
+        headers.append(("Harga Satuan (Rp)", ALIGN_RIGHT))
+        headers.append(("Total Harga (Rp)", ALIGN_RIGHT))
 
     for col_idx, (header_text, align) in enumerate(headers, start=1):
         cell = ws.cell(row=5, column=col_idx, value=header_text)
         cell.font = FONT_SUMMARY_HEADER
-        cell.fill = FILL_SUMMARY_HEADER
+        cell.fill = FILL_PRICE_HEADER if (include_price and col_idx > len(headers) - 2) else FILL_SUMMARY_HEADER
         cell.border = HEADER_BORDER
         cell.alignment = align
 
@@ -255,6 +260,10 @@ def populate_summary_sheet(
                 (total_out, ALIGN_RIGHT),
             ]
         if include_price:
+            keluar_col_letter = "G" if show_balance_cols else "F"
+            tot_harga_col_letter = "J" if show_balance_cols else "H"
+            unit_formula = f"=IF({keluar_col_letter}{current_row}>0, {tot_harga_col_letter}{current_row}/{keluar_col_letter}{current_row}, 0)"
+            row_data.append((unit_formula, ALIGN_RIGHT))
             row_data.append((float(card.get("total_expense", 0.0)), ALIGN_RIGHT))
 
         for col_idx, (val, align) in enumerate(row_data, start=1):
@@ -264,27 +273,20 @@ def populate_summary_sheet(
             cell.alignment = align
             if col_idx == 1:
                 cell.number_format = NUMBER_FORMAT_NO
-            elif include_price and col_idx == len(row_data):
-                cell.number_format = "#,##0"
+            elif include_price and col_idx >= len(row_data) - 1:
+                cell.number_format = NUMBER_FORMAT_ACCOUNTING_RP
+                cell.fill = FILL_PRICE_CELL
             elif isinstance(val, (int, float)) and col_idx >= 5:
                 cell.number_format = get_qty_number_format(val)
 
         ws.row_dimensions[current_row].height = 20
         current_row += 1
 
-    # Check if summary has any decimal quantities to format grand total properly
-    has_summary_decimals = False
-    for c in cards:
-        for k in ("initial_balance", "total_in", "total_out", "ending_balance"):
-            try:
-                if not float(c.get(k, 0.0)).is_integer():
-                    has_summary_decimals = True
-                    break
-            except (ValueError, TypeError):
-                continue
-        if has_summary_decimals:
-            break
-    summary_total_format = NUMBER_FORMAT_DECIMAL if has_summary_decimals else NUMBER_FORMAT_INTEGER
+    def _col_fmt(key: str) -> str:
+        total_val = sum(float(c.get(key, 0.0) or 0.0) for c in cards)
+        if abs(total_val - round(total_val)) < 0.005:
+            return NUMBER_FORMAT_INTEGER
+        return NUMBER_FORMAT_DECIMAL
 
     # 5. Grand Total Row with SUM Formulas
     total_row = current_row
@@ -301,7 +303,12 @@ def populate_summary_sheet(
         cell.border = TOTAL_BORDER
 
     if show_balance_cols:
-        for col_idx, letter in [(5, "E"), (6, "F"), (7, "G"), (8, "H")]:
+        for col_idx, letter, key in [
+            (5, "E", "initial_balance"),
+            (6, "F", "total_in"),
+            (7, "G", "total_out"),
+            (8, "H", "ending_balance"),
+        ]:
             c_cell = ws.cell(row=total_row, column=col_idx)
             if last_data_row >= 6:
                 c_cell.value = f"=SUM({letter}6:{letter}{last_data_row})"
@@ -311,19 +318,28 @@ def populate_summary_sheet(
             c_cell.alignment = ALIGN_RIGHT
             c_cell.fill = FILL_TOTAL
             c_cell.border = TOTAL_BORDER
-            c_cell.number_format = summary_total_format
+            c_cell.number_format = _col_fmt(key)
 
     if include_price:
-        exp_col_idx = 9 if show_balance_cols else 7
-        exp_letter = "I" if show_balance_cols else "G"
-        exp_cell = ws.cell(row=total_row, column=exp_col_idx)
-        exp_cell.value = f"=SUM({exp_letter}6:{exp_letter}{last_data_row})" if last_data_row >= 6 else 0.0
+        unit_col_idx = 9 if show_balance_cols else 7
+        tot_col_idx = 10 if show_balance_cols else 8
+        unit_letter = "I" if show_balance_cols else "G"
+        tot_letter = "J" if show_balance_cols else "H"
+
+        u_cell = ws.cell(row=total_row, column=unit_col_idx, value="")
+        u_cell.font = FONT_BODY_BOLD
+        u_cell.fill = FILL_TOTAL
+        u_cell.border = TOTAL_BORDER
+
+        exp_cell = ws.cell(row=total_row, column=tot_col_idx)
+        exp_cell.value = f"=SUM({tot_letter}6:{tot_letter}{last_data_row})" if last_data_row >= 6 else 0.0
         exp_cell.font = FONT_BODY_BOLD
         exp_cell.alignment = ALIGN_RIGHT
         exp_cell.fill = FILL_TOTAL
         exp_cell.border = TOTAL_BORDER
-        exp_cell.number_format = "#,##0"
-        ws.column_dimensions[exp_letter].width = 22
+        exp_cell.number_format = NUMBER_FORMAT_ACCOUNTING_RP
+        ws.column_dimensions[unit_letter].width = 18
+        ws.column_dimensions[tot_letter].width = 20
 
         zero_count = sum(int(c.get("zero_price_out_count", 0)) for c in cards)
         if zero_count > 0:
@@ -336,7 +352,7 @@ def populate_summary_sheet(
             )
             note_cell.font = FONT_BODY
     else:
-        for col_idx, letter in [(5, "E"), (6, "F")]:
+        for col_idx, letter, key in [(5, "E", "total_in"), (6, "F", "total_out")]:
             c_cell = ws.cell(row=total_row, column=col_idx)
             if last_data_row >= 6:
                 c_cell.value = f"=SUM({letter}6:{letter}{last_data_row})"
@@ -346,19 +362,28 @@ def populate_summary_sheet(
             c_cell.alignment = ALIGN_RIGHT
             c_cell.fill = FILL_TOTAL
             c_cell.border = TOTAL_BORDER
-            c_cell.number_format = summary_total_format
+            c_cell.number_format = _col_fmt(key)
 
     if include_price:
-        exp_col_idx = 9 if show_balance_cols else 7
-        exp_letter = "I" if show_balance_cols else "G"
-        exp_cell = ws.cell(row=total_row, column=exp_col_idx)
-        exp_cell.value = f"=SUM({exp_letter}6:{exp_letter}{last_data_row})" if last_data_row >= 6 else 0.0
+        unit_col_idx = 9 if show_balance_cols else 7
+        tot_col_idx = 10 if show_balance_cols else 8
+        unit_letter = "I" if show_balance_cols else "G"
+        tot_letter = "J" if show_balance_cols else "H"
+
+        u_cell = ws.cell(row=total_row, column=unit_col_idx, value="")
+        u_cell.font = FONT_BODY_BOLD
+        u_cell.fill = FILL_TOTAL
+        u_cell.border = TOTAL_BORDER
+
+        exp_cell = ws.cell(row=total_row, column=tot_col_idx)
+        exp_cell.value = f"=SUM({tot_letter}6:{tot_letter}{last_data_row})" if last_data_row >= 6 else 0.0
         exp_cell.font = FONT_BODY_BOLD
         exp_cell.alignment = ALIGN_RIGHT
         exp_cell.fill = FILL_TOTAL
         exp_cell.border = TOTAL_BORDER
-        exp_cell.number_format = "#,##0"
-        ws.column_dimensions[exp_letter].width = 22
+        exp_cell.number_format = NUMBER_FORMAT_ACCOUNTING_RP
+        ws.column_dimensions[unit_letter].width = 18
+        ws.column_dimensions[tot_letter].width = 20
 
         zero_count = sum(int(c.get("zero_price_out_count", 0)) for c in cards)
         if zero_count > 0:
@@ -433,7 +458,7 @@ def populate_stock_card_sheet(
     # --------------------------------------------------------------------------
     # 1. Document Title (Row 1)
     # --------------------------------------------------------------------------
-    title_end_col = "G" if hide_bal else "H"
+    title_end_col = ("I" if include_price else "G") if hide_bal else ("J" if include_price else "H")
     ws.merge_cells(f"A1:{title_end_col}1")
     title_cell = ws["A1"]
     title_cell.value = "KARTU STOK"
@@ -478,7 +503,7 @@ def populate_stock_card_sheet(
         name_cell.font = FONT_SECTION
         name_cell.alignment = ALIGN_LEFT
 
-        ws.merge_cells("F3:H3")
+        ws.merge_cells(f"F3:{title_end_col}3")
         period_cell = ws["F3"]
         period_cell.value = f"Periode : {period_str}"
         period_cell.font = FONT_SECTION
@@ -830,6 +855,7 @@ def populate_stock_card_sheet(
                 cell.alignment = align
                 if isinstance(val, (int, float)):
                     cell.number_format = get_qty_number_format(val)
+            init_bal_row = current_row
             ws.row_dimensions[current_row].height = 20
             current_row += 1
 
@@ -839,8 +865,8 @@ def populate_stock_card_sheet(
                 written_tx_rows.append((current_row, tx))
                 in_qty = float(tx.get("in_qty", 0.0))
                 out_qty = float(tx.get("out_qty", 0.0))
-                balance = float(tx.get("balance", 0.0))
                 dist_or_exp = tx.get("exp") if is_raw_material else tx.get("distribution")
+                sisa_formula = f"=H{current_row - 1}+F{current_row}-G{current_row}"
 
                 row_data = [
                     (tx.get("no"), ALIGN_CENTER, None),
@@ -848,9 +874,9 @@ def populate_stock_card_sheet(
                     (tx.get("description"), ALIGN_LEFT_WRAP, None),
                     (dist_or_exp or "-", ALIGN_LEFT_WRAP, None),
                     (tx.get("batch_no") or "-", ALIGN_CENTER, None),
-                    (in_qty if in_qty > 0 else "-", ALIGN_RIGHT, None),
-                    (out_qty if out_qty > 0 else "-", ALIGN_RIGHT, None),
-                    (balance, ALIGN_RIGHT, None),
+                    (in_qty if in_qty > 0 else 0, ALIGN_RIGHT, None),
+                    (out_qty if out_qty > 0 else 0, ALIGN_RIGHT, None),
+                    (sisa_formula, ALIGN_RIGHT, None),
                 ]
 
                 for col_idx, (val, align, _) in enumerate(row_data, start=1):
@@ -860,8 +886,10 @@ def populate_stock_card_sheet(
                     cell.alignment = align
                     if col_idx == 1:
                         cell.number_format = NUMBER_FORMAT_NO
-                    elif isinstance(val, (int, float)):
-                        cell.number_format = get_qty_number_format(val)
+                    elif col_idx in (6, 7):
+                        cell.number_format = NUMBER_FORMAT_QTY_DASH if val == 0 else get_qty_number_format(val)
+                    elif col_idx == 8:
+                        cell.number_format = get_qty_number_format(float(tx.get("balance", 0.0)))
 
                 ws.row_dimensions[current_row].height = 20
                 current_row += 1
@@ -895,7 +923,7 @@ def populate_stock_card_sheet(
             sum_out.border = TOTAL_BORDER
             sum_out.number_format = card_total_format
 
-            bal_cell = ws.cell(row=subtotal_row, column=8, value=m_end_bal)
+            bal_cell = ws.cell(row=subtotal_row, column=8, value=f"=H{init_bal_row}+F{subtotal_row}-G{subtotal_row}")
             bal_cell.font = FONT_BODY_BOLD
             bal_cell.alignment = ALIGN_RIGHT
             bal_cell.fill = FILL_TOTAL
@@ -938,7 +966,9 @@ def populate_stock_card_sheet(
         sum_out_cell.number_format = card_total_format
 
         ending_bal = float(card.get("ending_balance", init_bal))
-        bal_cell = ws.cell(row=total_row, column=8, value=ending_bal)
+        is_split = split_monthly and (is_annual or card.get("period_type") == "CUSTOM") and transactions
+        bal_val = ending_bal if is_split else f"=H6+F{total_row}-G{total_row}"
+        bal_cell = ws.cell(row=total_row, column=8, value=bal_val)
         bal_cell.font = FONT_BODY_BOLD
         bal_cell.alignment = ALIGN_RIGHT
         bal_cell.fill = FILL_TOTAL
@@ -985,10 +1015,11 @@ def populate_stock_card_sheet(
         # 5. Transactions Data Rows (Row 7..N)
         current_row = 7
         for tx in transactions:
+            written_tx_rows.append((current_row, tx))
             in_qty = float(tx.get("in_qty", 0.0))
             out_qty = float(tx.get("out_qty", 0.0))
-            balance = float(tx.get("balance", 0.0))
             dist_or_exp = tx.get("exp") if is_raw_material else tx.get("distribution")
+            sisa_formula = f"=H{current_row - 1}+F{current_row}-G{current_row}"
 
             row_data = [
                 (tx.get("no"), ALIGN_CENTER, None),
@@ -996,9 +1027,9 @@ def populate_stock_card_sheet(
                 (tx.get("description"), ALIGN_LEFT_WRAP, None),
                 (dist_or_exp or "-", ALIGN_LEFT_WRAP, None),
                 (tx.get("batch_no") or "-", ALIGN_CENTER, None),
-                (in_qty if in_qty > 0 else "-", ALIGN_RIGHT, None),
-                (out_qty if out_qty > 0 else "-", ALIGN_RIGHT, None),
-                (balance, ALIGN_RIGHT, None),
+                (in_qty if in_qty > 0 else 0, ALIGN_RIGHT, None),
+                (out_qty if out_qty > 0 else 0, ALIGN_RIGHT, None),
+                (sisa_formula, ALIGN_RIGHT, None),
             ]
 
             for col_idx, (val, align, _) in enumerate(row_data, start=1):
@@ -1008,8 +1039,10 @@ def populate_stock_card_sheet(
                 cell.alignment = align
                 if col_idx == 1:
                     cell.number_format = NUMBER_FORMAT_NO
-                elif isinstance(val, (int, float)):
-                    cell.number_format = get_qty_number_format(val)
+                elif col_idx in (6, 7):
+                    cell.number_format = NUMBER_FORMAT_QTY_DASH if val == 0 else get_qty_number_format(val)
+                elif col_idx == 8:
+                    cell.number_format = get_qty_number_format(float(tx.get("balance", 0.0)))
 
             ws.row_dimensions[current_row].height = 20
             current_row += 1
@@ -1050,7 +1083,9 @@ def populate_stock_card_sheet(
         sum_out_cell.number_format = card_total_format
 
         ending_bal = float(card.get("ending_balance", init_bal))
-        bal_cell = ws.cell(row=total_row, column=8, value=ending_bal)
+        is_split = split_monthly and (is_annual or card.get("period_type") == "CUSTOM") and transactions
+        bal_val = ending_bal if is_split else f"=H6+F{total_row}-G{total_row}"
+        bal_cell = ws.cell(row=total_row, column=8, value=bal_val)
         bal_cell.font = FONT_BODY_BOLD
         bal_cell.alignment = ALIGN_RIGHT
         bal_cell.fill = FILL_TOTAL
@@ -1083,7 +1118,7 @@ def populate_stock_card_sheet(
         for col_i, h_text in [(price_col, "Harga Satuan (Rp)"), (total_col, "Total Harga (Rp)")]:
             h_cell = ws.cell(row=5, column=col_i, value=h_text)
             h_cell.font = FONT_HEADER
-            h_cell.fill = FILL_HEADER
+            h_cell.fill = FILL_PRICE_HEADER
             h_cell.border = HEADER_BORDER
             h_cell.alignment = ALIGN_RIGHT
 
@@ -1095,23 +1130,32 @@ def populate_stock_card_sheet(
                 c.font = FONT_BODY
                 c.border = CELL_BORDER
                 c.alignment = ALIGN_RIGHT
-                c.number_format = "#,##0"
+                c.fill = FILL_PRICE_CELL
+                c.number_format = NUMBER_FORMAT_ACCOUNTING_RP
 
-        ws.column_dimensions[get_column_letter(price_col)].width = 16.0
-        ws.column_dimensions[get_column_letter(total_col)].width = 18.0
+        ws.column_dimensions[get_column_letter(price_col)].width = 18.0
+        ws.column_dimensions[get_column_letter(total_col)].width = 20.0
 
-        exp_row = ws.max_row + 2
-        lbl_exp = ws.cell(row=exp_row, column=1, value="Total Pengeluaran (Keluar) :")
-        lbl_exp.font = FONT_BODY_BOLD
-        lbl_exp.alignment = ALIGN_LEFT
-        val_exp = ws.cell(row=exp_row, column=2, value=float(card.get("total_expense", 0.0)))
-        val_exp.font = FONT_BODY_BOLD
-        val_exp.alignment = ALIGN_RIGHT
-        val_exp.number_format = "#,##0"
+        if not hide_bal and not (split_monthly and (is_annual or card.get("period_type") == "CUSTOM") and transactions):
+            last_tx_r = 6 + len(transactions)
+            tot_r = last_tx_r + 1
+            u_tot = ws.cell(row=tot_r, column=price_col, value="")
+            u_tot.fill = FILL_TOTAL
+            u_tot.border = TOTAL_BORDER
+            val_exp = ws.cell(
+                row=tot_r,
+                column=total_col,
+                value=f'=SUMIF(G7:G{last_tx_r}, ">0", J7:J{last_tx_r})' if last_tx_r >= 7 else 0.0,
+            )
+            val_exp.font = FONT_BODY_BOLD
+            val_exp.alignment = ALIGN_RIGHT
+            val_exp.fill = FILL_TOTAL
+            val_exp.border = TOTAL_BORDER
+            val_exp.number_format = NUMBER_FORMAT_ACCOUNTING_RP
 
         zero_cnt = int(card.get("zero_price_out_count", 0))
         if zero_cnt > 0:
-            note_r = exp_row + 1
+            note_r = ws.max_row + 2
             note_c = ws.cell(
                 row=note_r,
                 column=1,

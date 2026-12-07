@@ -16,6 +16,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('unit', 50)->nullable();
             $table->text('notes')->nullable();
+            $table->decimal('latest_price', 15, 2)->default(0);
             $table->timestamp('updated_at')->useCurrent();
             $table->softDeletes();
 

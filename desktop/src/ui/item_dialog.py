@@ -127,7 +127,8 @@ class ItemDialog(tk.Toplevel):
             font=FONT_BODY_BOLD,
             cursor="hand2",
         )
-        self._adv_toggle.pack(anchor="w", pady=(8, 0))
+        if self.item_type == "RAW_MATERIAL":
+            self._adv_toggle.pack(anchor="w", pady=(8, 0))
 
         self._adv_frame = ttk.Frame(container)
         ttk.Label(self._adv_frame, text="Harga Acuan Terakhir (Rp):", font=FONT_BODY_BOLD).grid(

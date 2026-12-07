@@ -379,16 +379,16 @@ class MainWindow(ttk.Frame):
         self.trans_tree.heading("total_price", text="Total Harga", anchor="e")
         self.trans_tree.heading("notes", text="Catatan", anchor="w")
 
-        self.trans_tree.column("date", width=85, minwidth=75, stretch=False, anchor="center")
-        self.trans_tree.column("desc", width=140, minwidth=100, stretch=True)
-        self.trans_tree.column("dist", width=100, minwidth=80, stretch=True)
-        self.trans_tree.column("batch", width=80, minwidth=60, stretch=False)
-        self.trans_tree.column("in", width=75, minwidth=55, stretch=False, anchor="e")
-        self.trans_tree.column("out", width=75, minwidth=55, stretch=False, anchor="e")
-        self.trans_tree.column("balance", width=80, minwidth=65, stretch=False, anchor="e")
-        self.trans_tree.column("unit_price", width=95, minwidth=75, stretch=False, anchor="e")
-        self.trans_tree.column("total_price", width=105, minwidth=80, stretch=False, anchor="e")
-        self.trans_tree.column("notes", width=110, minwidth=70, stretch=True)
+        self.trans_tree.column("date", width=85, minwidth=80, stretch=False, anchor="center")
+        self.trans_tree.column("desc", width=130, minwidth=95, stretch=True)
+        self.trans_tree.column("dist", width=95, minwidth=75, stretch=True)
+        self.trans_tree.column("batch", width=78, minwidth=72, stretch=False)
+        self.trans_tree.column("in", width=65, minwidth=55, stretch=False, anchor="e")
+        self.trans_tree.column("out", width=65, minwidth=55, stretch=False, anchor="e")
+        self.trans_tree.column("balance", width=70, minwidth=60, stretch=False, anchor="e")
+        self.trans_tree.column("unit_price", width=95, minwidth=90, stretch=False, anchor="e")
+        self.trans_tree.column("total_price", width=95, minwidth=90, stretch=False, anchor="e")
+        self.trans_tree.column("notes", width=100, minwidth=75, stretch=True)
 
         self._apply_trans_tree_columns()
 
@@ -745,6 +745,7 @@ class MainWindow(ttk.Frame):
             return
 
         is_raw = self.selected_item.get("type") == "RAW_MATERIAL"
+        self._apply_trans_tree_columns()
 
         # Update dynamic column heading: Distribusi for Finished Goods, Exp for Raw Material
         if is_raw:
@@ -785,6 +786,7 @@ class MainWindow(ttk.Frame):
             return
 
         is_raw = self.selected_item.get("type") == "RAW_MATERIAL"
+        self._apply_trans_tree_columns()
 
         start_idx = (self.trans_current_page - 1) * self.trans_page_size
         end_idx = start_idx + self.trans_page_size
@@ -844,17 +846,19 @@ class MainWindow(ttk.Frame):
             variable=self._filter_out_var,
             command=lambda: self._on_filter_toggled("out"),
         )
-        menu.add_separator()
-        menu.add_checkbutton(
-            label="Harga Satuan",
-            variable=self._show_unit_price_var,
-            command=self._apply_trans_tree_columns,
-        )
-        menu.add_checkbutton(
-            label="Total Harga",
-            variable=self._show_total_price_var,
-            command=self._apply_trans_tree_columns,
-        )
+        is_raw = (self.selected_item or {}).get("type") == "RAW_MATERIAL"
+        if is_raw:
+            menu.add_separator()
+            menu.add_checkbutton(
+                label="Harga Satuan",
+                variable=self._show_unit_price_var,
+                command=self._apply_trans_tree_columns,
+            )
+            menu.add_checkbutton(
+                label="Total Harga",
+                variable=self._show_total_price_var,
+                command=self._apply_trans_tree_columns,
+            )
         x = self.filter_btn.winfo_rootx()
         y = self.filter_btn.winfo_rooty() + self.filter_btn.winfo_height()
         menu.tk_popup(x, y)
@@ -873,8 +877,9 @@ class MainWindow(ttk.Frame):
         """Update visible columns (hiding Sisa when filtered to one type) and filter indicator."""
         in_on = self._filter_in_var.get()
         out_on = self._filter_out_var.get()
-        show_up = self._show_unit_price_var.get()
-        show_tp = self._show_total_price_var.get()
+        is_raw = (self.selected_item or {}).get("type") == "RAW_MATERIAL"
+        show_up = is_raw and self._show_unit_price_var.get()
+        show_tp = is_raw and self._show_total_price_var.get()
 
         cols = ["date", "desc", "dist", "batch"]
         if in_on:
