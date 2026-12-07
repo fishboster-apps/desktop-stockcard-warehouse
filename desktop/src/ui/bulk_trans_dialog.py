@@ -1051,6 +1051,7 @@ class BulkTransactionDialog(tk.Toplevel):
                 r["frame"].columnconfigure(self._price_col_idx, weight=0, minsize=95)
                 if r.get("price_entry"):
                     r["price_entry"].grid()
+                    self._on_row_item_changed(r)
         else:
             self.col_header.columnconfigure(self._price_col_idx, weight=0, minsize=0)
             self.price_header_lbl.grid_remove()
