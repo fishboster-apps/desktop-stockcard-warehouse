@@ -2,8 +2,12 @@
 
 import sqlite3
 import tkinter as tk
+from datetime import datetime, timezone
 from tkinter import messagebox, ttk
 from typing import Any, Callable, Dict, List, Optional
+
+import qrcode
+from PIL import ImageTk
 
 from src.db.profile_repo import (
     create_profile,
@@ -108,7 +112,9 @@ class ServerDialog(tk.Toplevel):
         self.btn_trash = ttk.Button(tools_frame, text="🗑 Arsip / Pulihkan Data", command=self._open_trash_dialog)
         self.btn_trash.pack(side="left", padx=(0, 6))
         self.btn_logs = ttk.Button(tools_frame, text="📜 Riwayat Aktivitas", command=self._open_logs_dialog)
-        self.btn_logs.pack(side="left")
+        self.btn_logs.pack(side="left", padx=(0, 6))
+        self.btn_open_web = ttk.Button(tools_frame, text="🌐 Buka Web", command=self._open_web_pairing_dialog)
+        self.btn_open_web.pack(side="left")
         self._update_warehouse_tools_state()
 
     def _load_profiles(self) -> None:
@@ -218,6 +224,8 @@ class ServerDialog(tk.Toplevel):
             self.btn_trash.config(state=state)
         if hasattr(self, "btn_logs"):
             self.btn_logs.config(state=state)
+        if hasattr(self, "btn_open_web"):
+            self.btn_open_web.config(state=state)
 
     def _open_trash_dialog(self) -> None:
         profile = self._get_selected_connected_profile()
@@ -296,3 +304,167 @@ class ServerDialog(tk.Toplevel):
             listbox.insert(tk.END, f"{ts} | {lg.get('username', '-')} | {lg.get('summary', '')}")
 
         ttk.Button(win, text="Tutup", command=win.destroy).pack(pady=(0, 10))
+
+    def _open_web_pairing_dialog(self) -> None:
+        profile = self._get_selected_connected_profile()
+        if not profile:
+            return
+        client = SyncClient(profile["address"], profile["address_key"], access_token=profile["access_token"])
+        WebPairingDialog(self, client, profile["warehouse"])
+
+
+class WebPairingDialog(tk.Toplevel):
+    """Modal dialog for generating 1-time QR web pairing links and managing active web sessions."""
+
+    def __init__(self, parent: tk.Misc, client: SyncClient, warehouse_code: str) -> None:
+        super().__init__(parent)
+        self.client = client
+        self.warehouse_code = warehouse_code
+        self.pairing_url: str = ""
+        self.expires_at: Optional[datetime] = None
+        self.sessions: List[Dict[str, Any]] = []
+        self._qr_photo: Optional[ImageTk.PhotoImage] = None
+        self._timer_id: Optional[str] = None
+
+        self.title(f"Buka Web (PWA Mobile) — {warehouse_code}")
+        self.geometry("460x560")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self._build_ui()
+        self._generate_qr()
+        self._load_sessions()
+
+    def _build_ui(self) -> None:
+        container = ttk.Frame(self, padding=14)
+        container.pack(fill="both", expand=True)
+
+        ttk.Label(
+            container,
+            text="Pindai QR Code dari HP untuk masuk ke Web App:",
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w")
+
+        self.qr_label = ttk.Label(container, text="Membuat QR Code...", anchor="center")
+        self.qr_label.pack(pady=(10, 6))
+
+        self.lbl_expiry = ttk.Label(container, text="Berlaku 05:00 • 1x pakai", font=("Segoe UI", 9), foreground="#555555")
+        self.lbl_expiry.pack(pady=(0, 8))
+
+        qr_btn_row = ttk.Frame(container)
+        qr_btn_row.pack(fill="x", pady=(0, 12))
+
+        self.btn_copy = ttk.Button(qr_btn_row, text="Salin Link URL", command=self._copy_link)
+        self.btn_copy.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        self.btn_refresh_qr = ttk.Button(qr_btn_row, text="Buat QR Baru", command=self._generate_qr)
+        self.btn_refresh_qr.pack(side="left", fill="x", expand=True)
+
+        ttk.Separator(container, orient="horizontal").pack(fill="x", pady=(0, 10))
+
+        ttk.Label(container, text="Sesi Web Aktif", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 4))
+
+        self.session_list = tk.Listbox(container, height=6, font=("Segoe UI", 9))
+        self.session_list.pack(fill="both", expand=True)
+
+        sess_btn_row = ttk.Frame(container, padding=(0, 8, 0, 0))
+        sess_btn_row.pack(fill="x")
+
+        ttk.Button(sess_btn_row, text="Putuskan Terpilih", command=self._revoke_selected).pack(side="left", padx=(0, 6))
+        ttk.Button(sess_btn_row, text="Putuskan Semua Sesi Web", command=self._revoke_all).pack(side="left")
+        ttk.Button(sess_btn_row, text="Tutup", command=self._on_close).pack(side="right")
+
+    def _generate_qr(self) -> None:
+        try:
+            data = self.client.create_web_pairing_token()
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Membuat QR", str(exc), parent=self)
+            return
+
+        self.pairing_url = str(data.get("pairing_url", ""))
+        raw_exp = str(data.get("expires_at", ""))
+        try:
+            self.expires_at = datetime.fromisoformat(raw_exp.replace("Z", "+00:00"))
+        except ValueError:
+            self.expires_at = None
+
+        img = qrcode.make(self.pairing_url).resize((200, 200))
+        self._qr_photo = ImageTk.PhotoImage(img)
+        self.qr_label.config(image=self._qr_photo, text="")
+        self.btn_copy.config(state="normal", text="Salin Link URL")
+        self._tick_countdown()
+
+    def _tick_countdown(self) -> None:
+        if self._timer_id:
+            self.after_cancel(self._timer_id)
+            self._timer_id = None
+
+        if not self.expires_at:
+            return
+
+        remaining = int((self.expires_at - datetime.now(timezone.utc)).total_seconds())
+        if remaining <= 0:
+            self.lbl_expiry.config(text="QR kedaluwarsa — klik Buat QR Baru", foreground="#B91C1C")
+            self.btn_copy.config(state="disabled")
+            return
+
+        mins, secs = divmod(remaining, 60)
+        self.lbl_expiry.config(text=f"Berlaku {mins:02d}:{secs:02d} • 1x pakai", foreground="#555555")
+        self._timer_id = self.after(1000, self._tick_countdown)
+
+    def _copy_link(self) -> None:
+        if not self.pairing_url:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(self.pairing_url)
+        self.btn_copy.config(text="Tersalin!")
+        self.after(2000, lambda: self.btn_copy.winfo_exists() and self.btn_copy.config(text="Salin Link URL"))
+
+    def _load_sessions(self) -> None:
+        try:
+            data = self.client.list_web_sessions()
+        except SyncClientError:
+            return
+
+        self.sessions = data.get("sessions", [])
+        self.session_list.delete(0, tk.END)
+        if not self.sessions:
+            self.session_list.insert(tk.END, "Belum ada perangkat web yang terhubung.")
+            return
+
+        for s in self.sessions:
+            last_active = str(s.get("last_active_at", ""))[:16].replace("T", " ")
+            label = str(s.get("device_label", "Perangkat Web"))[:45]
+            self.session_list.insert(tk.END, f"{label}  (aktif: {last_active})")
+
+    def _revoke_selected(self) -> None:
+        sel = self.session_list.curselection()
+        if not sel or not self.sessions:
+            return
+        session_id = int(self.sessions[sel[0]]["id"])
+        try:
+            self.client.revoke_web_session(session_id)
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Memutuskan Sesi", str(exc), parent=self)
+            return
+        self._load_sessions()
+
+    def _revoke_all(self) -> None:
+        if not self.sessions:
+            return
+        if not messagebox.askyesno("Konfirmasi", "Putuskan semua sesi web aktif untuk gudang ini?", parent=self):
+            return
+        try:
+            self.client.revoke_all_web_sessions()
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Memutuskan Sesi", str(exc), parent=self)
+            return
+        self._load_sessions()
+
+    def _on_close(self) -> None:
+        if self._timer_id:
+            self.after_cancel(self._timer_id)
+            self._timer_id = None
+        self.destroy()

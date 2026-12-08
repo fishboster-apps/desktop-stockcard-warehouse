@@ -79,3 +79,6 @@ stockCard/
 - [Phase 3.6 — Penguncian Harga Bahan Baku & Penyempurnaan Excel](docs/TODOLIST-3/TODOLIST-PHASE-3-6.md)
 - [PRD v4 (PWA Mobile Web App, QR Auth & Mode Offline)](docs/PRD-v4.md)
 - [Phase 4.1 — Database, Stealth Security Gate & QR Pairing API](docs/TODOLIST-4/TODOLIST-PHASE-4-1.md)
+- [Phase 4.2 — Desktop Buka Web (QR Pairing & Manajemen Sesi Web)](docs/TODOLIST-4/TODOLIST-PHASE-4-2.md)
+- [Phase 4.3 — Fondasi PWA, IndexedDB, Mesin Sync Manual & Landing Page](docs/TODOLIST-4/TODOLIST-PHASE-4-3.md)
+- [Phase 4.4 — Implementasi Layar Inti & Parity Fitur PWA Mobile](docs/TODOLIST-4/TODOLIST-PHASE-4-4.md)

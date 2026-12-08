@@ -29,5 +29,19 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('stockcard-sync', function (Request $request) {
             return Limit::perMinute(300)->by($request->user()?->id ?: $request->ip());
         });
+
+        RateLimiter::for('web-pairing-create', function (Request $request) {
+            return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
+        });
+
+        RateLimiter::for('web-pairing-exchange', function (Request $request) {
+            return Limit::perMinute(5)->by($request->ip());
+        });
+
+        RateLimiter::for('web-pwa-api', function (Request $request) {
+            $sessionId = $request->attributes->get('web_session')?->id;
+
+            return Limit::perMinute(120)->by($sessionId ? "ws:{$sessionId}" : $request->ip());
+        });
     }
 }

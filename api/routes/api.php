@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\SyncController;
 use App\Http\Controllers\Api\V1\WarehouseController;
+use App\Http\Controllers\Api\V1\WebAuthController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -31,5 +32,16 @@ Route::prefix('v1')->middleware(['address.key', 'throttle:stockcard-api'])->grou
             Route::get('/logs', [WarehouseController::class, 'logs']);
             Route::get('/trash', [WarehouseController::class, 'trash']);
             Route::post('/restore', [WarehouseController::class, 'restore']);
+        });
+
+    Route::prefix('web-auth')
+        ->middleware(['auth:sanctum'])
+        ->group(function () {
+            Route::post('/pairing-token', [WebAuthController::class, 'createPairingToken'])
+                ->middleware('throttle:web-pairing-create')
+                ->withoutMiddleware('throttle:stockcard-api');
+            Route::get('/sessions', [WebAuthController::class, 'listSessions']);
+            Route::delete('/sessions/{id}', [WebAuthController::class, 'revokeSession']);
+            Route::delete('/sessions', [WebAuthController::class, 'revokeAllSessions']);
         });
 });

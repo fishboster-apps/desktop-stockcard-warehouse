@@ -1,0 +1,284 @@
+import { getAll, putMany } from './db.js';
+
+export function newUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}
+
+export function formatNumberId(val) {
+  const num = Number(val) || 0;
+  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(num);
+}
+
+export function formatCurrencyId(val) {
+  const num = Number(val) || 0;
+  return 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(num);
+}
+
+export async function getActiveItemsWithBalance({ type = null, search = '', category = '' } = {}) {
+  const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
+
+  const balanceMap = new Map();
+  for (const tr of transactions) {
+    if (tr.deleted_at) continue;
+    const prev = balanceMap.get(tr.item_uuid) || 0;
+    balanceMap.set(tr.item_uuid, prev + (Number(tr.in_qty) || 0) - (Number(tr.out_qty) || 0));
+  }
+
+  const q = search.trim().toLowerCase();
+  const cat = category.trim().toLowerCase();
+
+  return items
+    .filter((it) => {
+      if (it.deleted_at) return false;
+      if (type && it.type !== type) return false;
+      if (cat && (it.category || '').toLowerCase() !== cat) return false;
+      if (q) {
+        const nameMatch = (it.name || '').toLowerCase().includes(q);
+        const codeMatch = (it.code || '').toLowerCase().includes(q);
+        if (!nameMatch && !codeMatch) return false;
+      }
+      return true;
+    })
+    .map((it) => ({
+      ...it,
+      balance: balanceMap.get(it.uuid) || 0,
+    }))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'id'));
+}
+
+export async function getCategories(type = null) {
+  const items = await getAll('items');
+  const set = new Set();
+  for (const it of items) {
+    if (it.deleted_at) continue;
+    if (type && it.type !== type) continue;
+    if (it.category && it.category.trim() !== '') {
+      set.add(it.category.trim());
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+}
+
+export async function getItemByUuid(uuid) {
+  const items = await getAll('items');
+  const item = items.find((it) => it.uuid === uuid && !it.deleted_at);
+  if (!item) return null;
+
+  const transactions = await getAll('transactions');
+  let balance = 0;
+  for (const tr of transactions) {
+    if (!tr.deleted_at && tr.item_uuid === uuid) {
+      balance += (Number(tr.in_qty) || 0) - (Number(tr.out_qty) || 0);
+    }
+  }
+  return { ...item, balance };
+}
+
+export async function saveItem(payload, existingUuid = null) {
+  const items = await getAll('items');
+  const now = nowIso();
+  const existing = existingUuid ? items.find((it) => it.uuid === existingUuid) : null;
+
+  const record = {
+    uuid: existing ? existing.uuid : newUuid(),
+    type: payload.type || existing?.type || 'FINISHED_GOODS',
+    code: (payload.code || '').trim() || null,
+    name: (payload.name || '').trim(),
+    unit: (payload.unit || '').trim() || null,
+    category: (payload.category || '').trim() || null,
+    notes: (payload.notes || '').trim() || null,
+    latest_price: Number(payload.latest_price ?? existing?.latest_price ?? 0) || 0,
+    updated_at: now,
+    deleted_at: null,
+    is_dirty: 1,
+  };
+
+  await putMany('items', [record]);
+  return record;
+}
+
+export async function softDeleteItem(uuid) {
+  const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
+  const item = items.find((it) => it.uuid === uuid);
+  if (!item) return;
+
+  const now = nowIso();
+  const dirtyItems = [{ ...item, deleted_at: now, updated_at: now, is_dirty: 1 }];
+  const dirtyTrans = transactions
+    .filter((tr) => tr.item_uuid === uuid && !tr.deleted_at)
+    .map((tr) => ({ ...tr, deleted_at: now, updated_at: now, is_dirty: 1 }));
+
+  await putMany('items', dirtyItems);
+  await putMany('transactions', dirtyTrans);
+}
+
+export async function getItemTransactionsWithBalance(itemUuid) {
+  const transactions = await getAll('transactions');
+  const active = transactions
+    .filter((tr) => !tr.deleted_at && tr.item_uuid === itemUuid)
+    .sort((a, b) => {
+      const dateCmp = (a.date || '').localeCompare(b.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.updated_at || '').localeCompare(b.updated_at || '');
+    });
+
+  let running = 0;
+  return active.map((tr) => {
+    running += (Number(tr.in_qty) || 0) - (Number(tr.out_qty) || 0);
+    return { ...tr, running_balance: running };
+  });
+}
+
+export async function saveTransaction(payload, existingUuid = null) {
+  const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
+  const item = items.find((it) => it.uuid === payload.item_uuid);
+  if (!item) throw new Error('Barang tidak ditemukan.');
+
+  const now = nowIso();
+  const existing = existingUuid ? transactions.find((tr) => tr.uuid === existingUuid) : null;
+
+  const inQty = Number(payload.in_qty) || 0;
+  const outQty = Number(payload.out_qty) || 0;
+  const qty = inQty > 0 ? inQty : outQty;
+  const unitPrice = Number(payload.unit_price ?? item.latest_price ?? 0) || 0;
+  const totalPrice = qty * unitPrice;
+
+  const record = {
+    uuid: existing ? existing.uuid : newUuid(),
+    item_uuid: item.uuid,
+    date: payload.date,
+    description: (payload.description || '').trim(),
+    distribution: (payload.distribution || '').trim() || null,
+    exp: (payload.exp || '').trim() || null,
+    batch_no: (payload.batch_no || '').trim() || null,
+    notes: (payload.notes || '').trim() || null,
+    in_qty: inQty,
+    out_qty: outQty,
+    unit_price: unitPrice,
+    total_price: totalPrice,
+    updated_at: now,
+    deleted_at: null,
+    is_dirty: 1,
+  };
+
+  await putMany('transactions', [record]);
+
+  // Aturan v3: hanya transaksi Masuk baru yang memperbarui items.latest_price
+  if (!existing && inQty > 0 && item.type === 'RAW_MATERIAL' && unitPrice > 0 && unitPrice !== Number(item.latest_price || 0)) {
+    await putMany('items', [{ ...item, latest_price: unitPrice, updated_at: now, is_dirty: 1 }]);
+  }
+
+  return record;
+}
+
+export async function saveBulkTransactions(rows) {
+  const items = await getAll('items');
+  const itemMap = new Map(items.map((it) => [it.uuid, it]));
+  const now = nowIso();
+
+  const transToSave = [];
+  const itemsToUpdate = new Map();
+
+  for (const row of rows) {
+    const item = itemMap.get(row.item_uuid);
+    if (!item) continue;
+
+    const inQty = Number(row.in_qty) || 0;
+    const outQty = Number(row.out_qty) || 0;
+    const qty = inQty > 0 ? inQty : outQty;
+    if (qty <= 0) continue;
+
+    const unitPrice = Number(row.unit_price ?? item.latest_price ?? 0) || 0;
+    transToSave.push({
+      uuid: newUuid(),
+      item_uuid: item.uuid,
+      date: row.date,
+      description: (row.description || '').trim(),
+      distribution: (row.distribution || '').trim() || null,
+      exp: (row.exp || '').trim() || null,
+      batch_no: (row.batch_no || '').trim() || null,
+      notes: (row.notes || '').trim() || null,
+      in_qty: inQty,
+      out_qty: outQty,
+      unit_price: unitPrice,
+      total_price: qty * unitPrice,
+      updated_at: now,
+      deleted_at: null,
+      is_dirty: 1,
+    });
+
+    if (inQty > 0 && item.type === 'RAW_MATERIAL' && unitPrice > 0 && unitPrice !== Number(item.latest_price || 0)) {
+      itemsToUpdate.set(item.uuid, { ...item, latest_price: unitPrice, updated_at: now, is_dirty: 1 });
+    }
+  }
+
+  if (transToSave.length > 0) {
+    await putMany('transactions', transToSave);
+  }
+  if (itemsToUpdate.size > 0) {
+    await putMany('items', Array.from(itemsToUpdate.values()));
+  }
+
+  return transToSave.length;
+}
+
+export async function softDeleteTransactions(uuids) {
+  if (!uuids || uuids.length === 0) return;
+  const transactions = await getAll('transactions');
+  const targetSet = new Set(uuids);
+  const now = nowIso();
+
+  const updated = transactions
+    .filter((tr) => targetSet.has(tr.uuid) && !tr.deleted_at)
+    .map((tr) => ({ ...tr, deleted_at: now, updated_at: now, is_dirty: 1 }));
+
+  await putMany('transactions', updated);
+}
+
+export async function getSummaryMetrics(yearMonth) {
+  const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
+  const activeItems = items.filter((it) => !it.deleted_at);
+  const itemMap = new Map(activeItems.map((it) => [it.uuid, it]));
+  const balanceMap = new Map();
+
+  let monthTransCount = 0;
+  let monthRawExpense = 0;
+
+  for (const tr of transactions) {
+    if (tr.deleted_at) continue;
+    const prev = balanceMap.get(tr.item_uuid) || 0;
+    balanceMap.set(tr.item_uuid, prev + (Number(tr.in_qty) || 0) - (Number(tr.out_qty) || 0));
+
+    if ((tr.date || '').startsWith(yearMonth)) {
+      monthTransCount++;
+      const item = itemMap.get(tr.item_uuid);
+      if (item && item.type === 'RAW_MATERIAL' && (Number(tr.out_qty) || 0) > 0) {
+        monthRawExpense += Number(tr.total_price) || 0;
+      }
+    }
+  }
+
+  const lowStockItems = activeItems
+    .map((it) => ({ ...it, balance: balanceMap.get(it.uuid) || 0 }))
+    .filter((it) => it.balance <= 0)
+    .sort((a, b) => a.balance - b.balance);
+
+  return {
+    totalFinished: activeItems.filter((it) => it.type === 'FINISHED_GOODS').length,
+    totalRaw: activeItems.filter((it) => it.type === 'RAW_MATERIAL').length,
+    lowStockItems,
+    monthTransCount,
+    monthRawExpense,
+  };
+}

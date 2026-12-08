@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveWebSession;
 use App\Http\Middleware\VerifyAddressKey;
 use App\Http\Middleware\VerifyWarehouseKey;
+use App\Http\Middleware\WebSecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'address.key' => VerifyAddressKey::class,
             'warehouse.key' => VerifyWarehouseKey::class,
+            'web.session' => EnsureActiveWebSession::class,
+            'web.security' => WebSecurityHeaders::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

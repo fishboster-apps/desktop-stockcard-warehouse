@@ -4,6 +4,10 @@
     # Blokir akses langsung ke folder sensitif & file tersembunyi
     RewriteRule ^(\.git|\.env|desktop|docs|api/\.env|api/storage|api/vendor) - [F,L]
 
-    # Teruskan semua request langsung ke Laravel front controller
+    # Layani file statis PWA/Vite di api/public/ jika file fisiknya ada
+    RewriteCond %{DOCUMENT_ROOT}/api/public/$1 -f
+    RewriteRule ^(.*)$ api/public/$1 [L]
+
+    # Teruskan semua request lainnya ke Laravel front controller
     RewriteRule ^(.*)$ api/public/index.php [L]
 </IfModule>

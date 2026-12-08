@@ -22,7 +22,7 @@ Rancangan v4 berpegang pada prinsip **MVP ketat, reuse penuh arsitektur Desktop/
     - Hitung mundur / keterangan masa berlaku QR (`Berlaku 5 menit, 1x pakai`).
     - Daftar/ringkasan sesi web aktif beserta tombol **`Putuskan Sesi Web`** (cabut per sesi atau seluruh sesi gudang).
 - **Stealth Root & Aktivasi QR (`api/`):**
-  - Route root (`/` dan route publik yang tidak terautentikasi) **wajib mengembalikan HTTP `404 Not Found` generik** (tanpa branding "Kartu Stok", tanpa petunjuk API, dan tanpa form login).
+  - Route root (`/`) secara default mengembalikan HTTP `404 Not Found` generik (tanpa form login dan tanpa petunjuk API), **atau** dapat diganti dengan **Public Landing Page statis** (berisi profil proyek StockCard, tautan repositori GitHub/rilis `.exe`, dan kontak/nomor yang bisa dihubungi—**tanpa** form login, **tanpa** panggilan API gudang, dan **tanpa** tautan ke `/app`). Route `/app` tanpa sesi valid tetap wajib mengembalikan `404 Not Found` generik.
   - Route aktivasi khusus (misal `/auth/qr/{token}`) memvalidasi token satu kali pakai:
     - Jika valid & belum kedaluwarsa: token langsung ditandai terpakai (`used_at`), server membuat **1 Web Session** baru yang terikat pada perangkat tersebut (`1 scan = 1 session = 1 gadget`), menyimpan identitas sesi dalam **HttpOnly, Secure, SameSite Cookie**, lalu mengarahkan ke shell PWA (`/app`).
     - Jika token tidak valid, sudah dipakai, atau kedaluwarsa: kembalikan halaman `404 Not Found` generik (atau pesan penolakan minimal tanpa membocorkan detail server).

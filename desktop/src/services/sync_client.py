@@ -197,3 +197,31 @@ class SyncClient:
             include_auth=True,
             json_body={"type": record_type, "uuid": record_uuid},
         )
+
+    def create_web_pairing_token(self) -> Dict[str, Any]:
+        return self._request(
+            "POST",
+            "/api/v1/web-auth/pairing-token",
+            include_auth=True,
+        )
+
+    def list_web_sessions(self) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/api/v1/web-auth/sessions",
+            include_auth=True,
+        )
+
+    def revoke_web_session(self, session_id: int) -> Dict[str, Any]:
+        return self._request(
+            "DELETE",
+            f"/api/v1/web-auth/sessions/{session_id}",
+            include_auth=True,
+        )
+
+    def revoke_all_web_sessions(self) -> Dict[str, Any]:
+        return self._request(
+            "DELETE",
+            "/api/v1/web-auth/sessions",
+            include_auth=True,
+        )
