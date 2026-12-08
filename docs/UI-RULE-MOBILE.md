@@ -60,13 +60,11 @@ font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Ari
 
 | Token | Ukuran | Bobot | Penggunaan |
 | :--- | :--- | :--- | :--- |
-| `--font-title` | `18 px` | `700` (Bold) | Judul layar / nama item pada halaman Detail Kartu Stok |
-| `--font-subtitle` | `15 px` | `600` (SemiBold) | Nama item pada daftar, judul section, judul form sheet |
-| `--font-body` | `14 px` | `400` (Regular) | Teks konten umum, keterangan transaksi, isi daftar |
-| `--font-body-bold` | `14 px` | `600` (SemiBold) | Tombol aksi, tab aktif, nilai kuantitas & saldo |
-| `--font-input` | `16 px` | `400` (Regular) | **Wajib `16 px` pada semua `<input>`, `<select>`, `<textarea>`** agar iOS Safari tidak melakukan auto-zoom |
-| `--font-caption` | `12 px` | `400`–`500` | Kode barang, satuan, tanggal, status sync, label bantuan |
+| `--fs-lg` | `15 px` | `600`–`700` | Judul layar/topbar, nama barang, judul section, angka metrik utama, judul modal sheet |
+| `--fs-md` | `13 px` | `400`–`600` | Teks konten umum, keterangan transaksi, tombol aksi, tab aktif, badge, dan input form |
+| `--fs-sm` | `10 px` | `400`–`500` | Label field, kode barang, satuan, tanggal, status chip, dan teks navigasi bawah |
 
+> **Penyesuaian iOS Safari:** Khusus perangkat iOS (`@supports (-webkit-touch-callout: none)`), `<input>`, `<select>`, dan `<textarea>` menggunakan `font-size: 16 px` agar iOS tidak melakukan *auto-zoom* saat mengetik, tanpa mengubah tampilan `13 px` di Android/Desktop.
 > **Angka Sejajar (`tabular-nums`):** Seluruh kolom/tampilan angka stok dan Rupiah wajib memakai `font-variant-numeric: tabular-nums;` agar deretan angka rata kanan tampil rapi.
 
 ---

@@ -34,9 +34,9 @@ export async function handleUnauthorized() {
   if (nav) nav.style.display = 'none';
   if (main) {
     main.innerHTML = `
-      <div style="background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 6px; padding: 16px;">
-        <h2 style="font-size: 16px; margin: 0 0 8px;">Sesi Tidak Aktif</h2>
-        <p style="font-size: 14px; color: var(--text-secondary); margin: 0;">
+      <div class="pwa-card">
+        <div class="pwa-section-title" style="margin-top: 0;">Sesi Tidak Aktif</div>
+        <p class="pwa-row-sub" style="margin: 0;">
           Sesi perangkat ini telah berakhir atau diputus dari server. Silakan pindai ulang QR Code dari Pengaturan Server di aplikasi Desktop.
         </p>
       </div>

@@ -90,6 +90,22 @@ async function renderCurrentView() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.__pwaInstallPrompt = e;
+    if (appState.activeTab === 'more' && !appState.activeItemUuid) {
+      renderCurrentView();
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    window.__pwaInstallPrompt = null;
+    localStorage.setItem('pwa_install_dismissed', '1');
+    if (appState.activeTab === 'more' && !appState.activeItemUuid) {
+      renderCurrentView();
+    }
+  });
+
   await openDb();
   await loadSessionInfo();
   await updateConnectionAndGate();

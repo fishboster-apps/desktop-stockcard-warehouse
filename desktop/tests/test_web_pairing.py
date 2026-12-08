@@ -57,6 +57,9 @@ def test_server_dialog_open_web_button_state_and_qr_render() -> None:
 
         dlg = ServerDialog(root, conn)
         assert str(dlg.btn_open_web.cget("state")) == "disabled"
+        assert str(dlg.btn_delete_profile.cget("state")) == "normal"
+        dlg._on_new_profile()
+        assert str(dlg.btn_delete_profile.cget("state")) == "disabled"
         dlg.destroy()
 
         # 2. Profile with token -> btn_open_web normal
@@ -64,7 +67,7 @@ def test_server_dialog_open_web_button_state_and_qr_render() -> None:
         dlg2 = ServerDialog(root, conn)
         assert str(dlg2.btn_open_web.cget("state")) == "normal"
 
-        # 3. WebPairingDialog renders QR image without error
+        # 3. WebPairingDialog renders QR image without error & disables session buttons when empty
         mock_client = MagicMock(spec=SyncClient)
         mock_client.create_web_pairing_token.return_value = {
             "pairing_url": "https://a.test/auth/qr/" + ("x" * 48),
@@ -75,6 +78,8 @@ def test_server_dialog_open_web_button_state_and_qr_render() -> None:
         qr_dlg = WebPairingDialog(dlg2, mock_client, "WH-A")
         assert qr_dlg._qr_photo is not None
         assert qr_dlg.pairing_url.startswith("https://a.test/auth/qr/")
+        assert str(qr_dlg.btn_revoke_one.cget("state")) == "disabled"
+        assert str(qr_dlg.btn_revoke_all.cget("state")) == "disabled"
         qr_dlg._on_close()
         dlg2.destroy()
     finally:

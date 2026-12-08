@@ -27,8 +27,37 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
   ]);
 
   const isOnline = navigator.onLine;
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const isDismissed = localStorage.getItem('pwa_install_dismissed') === '1';
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+  const canPromptInstall = Boolean(window.__pwaInstallPrompt);
+  const showInstallCard = !isStandalone && !isDismissed && (canPromptInstall || isIos);
 
   container.innerHTML = `
+    ${
+      showInstallCard
+        ? `
+      <div class="pwa-card" id="install-pwa-card" style="margin-bottom: 10px;">
+        <div class="pwa-section-title" style="margin-top: 0;">Pintasan Aplikasi</div>
+        ${
+          canPromptInstall
+            ? `
+          <div class="pwa-row-sub">Pasang Kartu Stok ke layar utama agar lebih cepat dibuka.</div>
+          <div class="pwa-toolbar-row" style="margin-top: 8px;">
+            <button type="button" class="btn btn-primary" style="flex:1;" id="btn-install-pwa">Pasang Pintasan</button>
+            <button type="button" class="btn btn-secondary" id="btn-dismiss-install">Abaikan</button>
+          </div>
+        `
+            : `
+          <div class="pwa-row-sub">Untuk iPhone/iPad: ketuk ikon <strong>Bagikan (Share)</strong> lalu pilih <strong>Tambah ke Layar Utama</strong>.</div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-install" style="margin-top: 8px;">Abaikan</button>
+        `
+        }
+      </div>
+    `
+        : ''
+    }
+
     <div class="pwa-card" style="margin-bottom: 10px;">
       <div class="pwa-section-title" style="margin-top: 0;">Sinkronisasi Manual</div>
       <div class="pwa-row-sub">Status: <strong>${isOnline ? 'Online' : 'Offline'}</strong> · Belum sync: <strong>${dirtyCount}</strong></div>
@@ -57,6 +86,27 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
       <div id="server-tool-output" style="margin-top: 10px;"></div>
     </div>
   `;
+
+  const btnInstall = container.querySelector('#btn-install-pwa');
+  if (btnInstall && window.__pwaInstallPrompt) {
+    btnInstall.addEventListener('click', async () => {
+      window.__pwaInstallPrompt.prompt();
+      const choice = await window.__pwaInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        window.__pwaInstallPrompt = null;
+        localStorage.setItem('pwa_install_dismissed', '1');
+      }
+      await renderMoreView(container, { onSynced });
+    });
+  }
+
+  const btnDismissInstall = container.querySelector('#btn-dismiss-install');
+  if (btnDismissInstall) {
+    btnDismissInstall.addEventListener('click', () => {
+      localStorage.setItem('pwa_install_dismissed', '1');
+      container.querySelector('#install-pwa-card')?.remove();
+    });
+  }
 
   container.querySelector('#btn-manual-sync').addEventListener('click', async () => {
     const ok = await syncNow();

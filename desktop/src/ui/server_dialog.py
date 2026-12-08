@@ -36,7 +36,7 @@ class ServerDialog(tk.Toplevel):
         self.selected_profile_id: Optional[int] = None
 
         self.title("Pengaturan Koneksi Server")
-        self.geometry("680x430")
+        self.geometry("740x460")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -57,8 +57,8 @@ class ServerDialog(tk.Toplevel):
         container.pack(fill="both", expand=True)
 
         # Left: Saved profiles list
-        left = ttk.Frame(container, width=210)
-        left.pack(side="left", fill="y", padx=(0, 12))
+        left = ttk.Frame(container, width=220)
+        left.pack(side="left", fill="y", padx=(0, 14))
         left.pack_propagate(False)
 
         ttk.Label(left, text="Profil Tersimpan", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 6))
@@ -67,55 +67,77 @@ class ServerDialog(tk.Toplevel):
         self.profile_list.bind("<<ListboxSelect>>", self._on_select_profile)
 
         list_btns = ttk.Frame(left)
-        list_btns.pack(fill="x", pady=(6, 0))
-        ttk.Button(list_btns, text="+ Baru", command=self._on_new_profile).pack(side="left", fill="x", expand=True, padx=(0, 4))
-        ttk.Button(list_btns, text="Hapus", command=self._on_delete_profile).pack(side="left", fill="x", expand=True)
+        list_btns.pack(fill="x", pady=(8, 0))
+        ttk.Button(list_btns, text="+ Baru", style="Action.TButton", command=self._on_new_profile).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.btn_delete_profile = ttk.Button(list_btns, text="Hapus", style="Action.TButton", command=self._on_delete_profile)
+        self.btn_delete_profile.pack(side="left", fill="x", expand=True)
 
-        # Right: 6 Mumble-style fields + profile name
+        # Right: Grouped Server & Warehouse Auth Form + Footer
         right = ttk.Frame(container)
         right.pack(side="left", fill="both", expand=True)
 
-        fields = [
-            ("Nama Profil", self.var_profile_name, False),
-            ("Address (URL / IP:Port)", self.var_address, False),
-            ("Address Key", self.var_address_key, True),
-            ("Warehouse (Kode Gudang)", self.var_warehouse, False),
-            ("Warehouse Key", self.var_warehouse_key, True),
-            ("Username", self.var_username, False),
-            ("Password", self.var_password, True),
-        ]
+        # Footer (packed bottom-first for anti-cutoff)
+        footer_wrap = ttk.Frame(right)
+        footer_wrap.pack(side="bottom", fill="x")
+        ttk.Separator(footer_wrap, orient="horizontal").pack(fill="x", pady=(8, 8))
 
+        tools_frame = ttk.Frame(footer_wrap)
+        tools_frame.pack(fill="x")
+        self.btn_trash = ttk.Button(tools_frame, text="🗑 Arsip", style="Action.TButton", command=self._open_trash_dialog)
+        self.btn_trash.pack(side="left", padx=(0, 6))
+        self.btn_logs = ttk.Button(tools_frame, text="📜 Riwayat", style="Action.TButton", command=self._open_logs_dialog)
+        self.btn_logs.pack(side="left", padx=(0, 6))
+        self.btn_open_web = ttk.Button(tools_frame, text="🌐 Buka Web", style="Action.TButton", command=self._open_web_pairing_dialog)
+        self.btn_open_web.pack(side="left")
+        ttk.Button(tools_frame, text="Tutup", style="Action.TButton", command=self.destroy).pack(side="right")
+
+        # Group 1: Koneksi Server
+        srv_frame = ttk.LabelFrame(right, text="Koneksi Server", padding=(10, 6))
+        srv_frame.pack(fill="x", pady=(0, 8))
+        self._build_field_group(
+            srv_frame,
+            [
+                ("Nama Profil", self.var_profile_name, False),
+                ("Address (URL / IP:Port)", self.var_address, False),
+                ("Address Key", self.var_address_key, True),
+            ],
+        )
+
+        # Group 2: Gudang & Akun
+        wh_frame = ttk.LabelFrame(right, text="Gudang & Akun", padding=(10, 6))
+        wh_frame.pack(fill="x", pady=(0, 10))
+        self._build_field_group(
+            wh_frame,
+            [
+                ("Warehouse (Kode Gudang)", self.var_warehouse, False),
+                ("Warehouse Key", self.var_warehouse_key, True),
+                ("Username", self.var_username, False),
+                ("Password", self.var_password, True),
+            ],
+        )
+
+        # Auth Action Buttons
+        btn_frame = ttk.Frame(right)
+        btn_frame.pack(fill="x")
+        ttk.Button(btn_frame, text="Login & Aktifkan", style="AccentIn.TButton", command=lambda: self._authenticate(is_register=False)).pack(side="left", padx=(0, 8))
+        ttk.Button(btn_frame, text="Register Akun Baru", style="Action.TButton", command=lambda: self._authenticate(is_register=True)).pack(side="left")
+
+        self._update_warehouse_tools_state()
+
+    def _build_field_group(self, parent: ttk.Frame, fields: List[tuple[str, tk.StringVar, bool]]) -> None:
+        parent.columnconfigure(1, weight=1)
         for idx, (label, var, is_secret) in enumerate(fields):
-            ttk.Label(right, text=label).grid(row=idx, column=0, sticky="w", pady=4, padx=(0, 8))
-            entry = ttk.Entry(right, textvariable=var, show="*" if is_secret else "", width=34)
-            entry.grid(row=idx, column=1, sticky="ew", pady=4)
+            ttk.Label(parent, text=label, width=22).grid(row=idx, column=0, sticky="w", pady=3, padx=(0, 8))
+            entry = ttk.Entry(parent, textvariable=var, show="*" if is_secret else "")
+            entry.grid(row=idx, column=1, sticky="ew", pady=3)
             if is_secret:
                 toggle_btn = ttk.Button(
-                    right,
+                    parent,
                     text="👁",
                     width=3,
                     command=lambda e=entry: e.config(show="" if e.cget("show") == "*" else "*"),
                 )
-                toggle_btn.grid(row=idx, column=2, padx=(4, 0), pady=4)
-
-        right.columnconfigure(1, weight=1)
-
-        btn_frame = ttk.Frame(right)
-        btn_frame.grid(row=len(fields), column=0, columnspan=2, sticky="ew", pady=(14, 0))
-
-        ttk.Button(btn_frame, text="Login & Aktifkan", command=lambda: self._authenticate(is_register=False)).pack(side="left", padx=(0, 6))
-        ttk.Button(btn_frame, text="Register Akun Baru", command=lambda: self._authenticate(is_register=True)).pack(side="left", padx=(0, 6))
-        ttk.Button(btn_frame, text="Tutup", command=self.destroy).pack(side="right")
-
-        tools_frame = ttk.Frame(right)
-        tools_frame.grid(row=len(fields) + 1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self.btn_trash = ttk.Button(tools_frame, text="🗑 Arsip / Pulihkan Data", command=self._open_trash_dialog)
-        self.btn_trash.pack(side="left", padx=(0, 6))
-        self.btn_logs = ttk.Button(tools_frame, text="📜 Riwayat Aktivitas", command=self._open_logs_dialog)
-        self.btn_logs.pack(side="left", padx=(0, 6))
-        self.btn_open_web = ttk.Button(tools_frame, text="🌐 Buka Web", command=self._open_web_pairing_dialog)
-        self.btn_open_web.pack(side="left")
-        self._update_warehouse_tools_state()
+                toggle_btn.grid(row=idx, column=2, padx=(4, 0), pady=3)
 
     def _load_profiles(self) -> None:
         self.profiles = list_profiles(self.conn)
@@ -150,6 +172,7 @@ class ServerDialog(tk.Toplevel):
     def _on_new_profile(self) -> None:
         self.selected_profile_id = None
         self.profile_list.selection_clear(0, tk.END)
+        self._update_warehouse_tools_state()
         for var in (
             self.var_profile_name,
             self.var_address,
@@ -219,6 +242,10 @@ class ServerDialog(tk.Toplevel):
         return None
 
     def _update_warehouse_tools_state(self) -> None:
+        del_state = "normal" if self.selected_profile_id is not None else "disabled"
+        if hasattr(self, "btn_delete_profile"):
+            self.btn_delete_profile.config(state=del_state)
+
         state = "normal" if self._get_selected_connected_profile() else "disabled"
         if hasattr(self, "btn_trash"):
             self.btn_trash.config(state=state)
@@ -341,40 +368,47 @@ class WebPairingDialog(tk.Toplevel):
         container = ttk.Frame(self, padding=14)
         container.pack(fill="both", expand=True)
 
-        ttk.Label(
-            container,
-            text="Pindai QR Code dari HP untuk masuk ke Web App:",
-            font=("Segoe UI", 10, "bold"),
-        ).pack(anchor="w")
+        # Footer (packed bottom-first for anti-cutoff)
+        footer_wrap = ttk.Frame(container)
+        footer_wrap.pack(side="bottom", fill="x")
+        ttk.Separator(footer_wrap, orient="horizontal").pack(fill="x", pady=(8, 8))
+        ttk.Button(footer_wrap, text="Tutup", style="Action.TButton", command=self._on_close).pack(side="right")
 
-        self.qr_label = ttk.Label(container, text="Membuat QR Code...", anchor="center")
-        self.qr_label.pack(pady=(10, 6))
+        # Group 1: QR Code
+        qr_frame = ttk.LabelFrame(container, text="Pindai QR Code dari HP", padding=(10, 8))
+        qr_frame.pack(fill="x", pady=(0, 10))
 
-        self.lbl_expiry = ttk.Label(container, text="Berlaku 05:00 • 1x pakai", font=("Segoe UI", 9), foreground="#555555")
+        self.qr_label = ttk.Label(qr_frame, text="Membuat QR Code...", anchor="center")
+        self.qr_label.pack(pady=(4, 6))
+
+        self.lbl_expiry = ttk.Label(qr_frame, text="Berlaku 05:00 • 1x pakai", font=("Segoe UI", 9), foreground="#555555")
         self.lbl_expiry.pack(pady=(0, 8))
 
-        qr_btn_row = ttk.Frame(container)
-        qr_btn_row.pack(fill="x", pady=(0, 12))
+        qr_btn_row = ttk.Frame(qr_frame)
+        qr_btn_row.pack(fill="x")
 
-        self.btn_copy = ttk.Button(qr_btn_row, text="Salin Link URL", command=self._copy_link)
+        self.btn_copy = ttk.Button(qr_btn_row, text="Salin Link URL", style="Action.TButton", command=self._copy_link)
         self.btn_copy.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-        self.btn_refresh_qr = ttk.Button(qr_btn_row, text="Buat QR Baru", command=self._generate_qr)
+        self.btn_refresh_qr = ttk.Button(qr_btn_row, text="Buat QR Baru", style="Action.TButton", command=self._generate_qr)
         self.btn_refresh_qr.pack(side="left", fill="x", expand=True)
 
-        ttk.Separator(container, orient="horizontal").pack(fill="x", pady=(0, 10))
+        # Group 2: Sesi Web Aktif
+        sess_frame = ttk.LabelFrame(container, text="Sesi Web Aktif", padding=(10, 8))
+        sess_frame.pack(fill="both", expand=True)
 
-        ttk.Label(container, text="Sesi Web Aktif", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 4))
-
-        self.session_list = tk.Listbox(container, height=6, font=("Segoe UI", 9))
+        self.session_list = tk.Listbox(sess_frame, height=5, font=("Segoe UI", 9), exportselection=False)
         self.session_list.pack(fill="both", expand=True)
+        self.session_list.bind("<<ListboxSelect>>", lambda _e: self._update_session_buttons_state())
 
-        sess_btn_row = ttk.Frame(container, padding=(0, 8, 0, 0))
+        sess_btn_row = ttk.Frame(sess_frame, padding=(0, 8, 0, 0))
         sess_btn_row.pack(fill="x")
 
-        ttk.Button(sess_btn_row, text="Putuskan Terpilih", command=self._revoke_selected).pack(side="left", padx=(0, 6))
-        ttk.Button(sess_btn_row, text="Putuskan Semua Sesi Web", command=self._revoke_all).pack(side="left")
-        ttk.Button(sess_btn_row, text="Tutup", command=self._on_close).pack(side="right")
+        self.btn_revoke_one = ttk.Button(sess_btn_row, text="Putuskan Terpilih", style="Action.TButton", command=self._revoke_selected)
+        self.btn_revoke_one.pack(side="left", padx=(0, 6))
+        self.btn_revoke_all = ttk.Button(sess_btn_row, text="Putuskan Semua Sesi Web", style="Action.TButton", command=self._revoke_all)
+        self.btn_revoke_all.pack(side="left")
+        self._update_session_buttons_state()
 
     def _generate_qr(self) -> None:
         try:
@@ -432,12 +466,23 @@ class WebPairingDialog(tk.Toplevel):
         self.session_list.delete(0, tk.END)
         if not self.sessions:
             self.session_list.insert(tk.END, "Belum ada perangkat web yang terhubung.")
+            self._update_session_buttons_state()
             return
 
         for s in self.sessions:
             last_active = str(s.get("last_active_at", ""))[:16].replace("T", " ")
             label = str(s.get("device_label", "Perangkat Web"))[:45]
             self.session_list.insert(tk.END, f"{label}  (aktif: {last_active})")
+
+        self._update_session_buttons_state()
+
+    def _update_session_buttons_state(self) -> None:
+        has_sessions = len(self.sessions) > 0
+        has_selection = bool(self.session_list.curselection()) if has_sessions else False
+        if hasattr(self, "btn_revoke_all"):
+            self.btn_revoke_all.config(state="normal" if has_sessions else "disabled")
+        if hasattr(self, "btn_revoke_one"):
+            self.btn_revoke_one.config(state="normal" if has_selection else "disabled")
 
     def _revoke_selected(self) -> None:
         sel = self.session_list.curselection()
