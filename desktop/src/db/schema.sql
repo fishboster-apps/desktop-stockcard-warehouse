@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS items (
     name TEXT NOT NULL,
     unit TEXT,
     notes TEXT,
+    category TEXT,
     latest_price REAL NOT NULL DEFAULT 0,
     uuid TEXT,
     sync_status TEXT NOT NULL DEFAULT 'pending',

@@ -199,11 +199,22 @@ class MainWindow(ttk.Frame):
         )
         self.left_sub_lbl.pack(side="left", anchor="w")
 
+        self._show_item_category_var = tk.BooleanVar(value=False)
+        self._show_item_notes_var = tk.BooleanVar(value=False)
+
+        self.left_filter_btn = ttk.Button(
+            row2,
+            text="▽",
+            width=3,
+            command=self._show_items_filter_menu,
+        )
+        self.left_filter_btn.pack(side="right", anchor="e")
+
         # Master Items Treeview Table
         tree_frame = ttk.Frame(parent)
         tree_frame.pack(fill="both", expand=True)
 
-        columns = ("code", "name", "unit", "notes", "balance")
+        columns = ("code", "name", "unit", "category", "notes", "balance")
         self.items_tree = ttk.Treeview(
             tree_frame,
             columns=columns,
@@ -214,24 +225,30 @@ class MainWindow(ttk.Frame):
         self.items_tree.heading("code", text="Kode", anchor="w")
         self.items_tree.heading("name", text="Nama Item", anchor="w")
         self.items_tree.heading("unit", text="Satuan", anchor="center")
+        self.items_tree.heading("category", text="Kategori", anchor="w")
         self.items_tree.heading("notes", text="Catatan", anchor="w")
         self.items_tree.heading("balance", text="Sisa Stok", anchor="e")
 
         self.items_tree.column("code", width=75, minwidth=60, stretch=False)
         self.items_tree.column("name", width=160, minwidth=110, stretch=True)
         self.items_tree.column("unit", width=65, minwidth=50, stretch=False, anchor="center")
+        self.items_tree.column("category", width=100, minwidth=75, stretch=True)
         self.items_tree.column("notes", width=120, minwidth=80, stretch=True)
         self.items_tree.column("balance", width=85, minwidth=70, stretch=False, anchor="e")
+
+        self._apply_items_tree_columns()
 
         # Negative balance tag
         self.items_tree.tag_configure("negative", foreground="#D32F2F")
 
-        # Vertical Scrollbar
+        # Scrollbars
+        h_scroll = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.items_tree.xview)
         v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.items_tree.yview)
-        self.items_tree.configure(yscrollcommand=v_scroll.set)
+        self.items_tree.configure(xscrollcommand=h_scroll.set, yscrollcommand=v_scroll.set)
 
-        self.items_tree.pack(side="left", fill="both", expand=True)
+        h_scroll.pack(side="bottom", fill="x")
         v_scroll.pack(side="right", fill="y")
+        self.items_tree.pack(side="left", fill="both", expand=True)
 
         self.items_tree.bind("<<TreeviewSelect>>", self._on_item_selected)
         self.items_tree.bind("<Double-1>", lambda e: self._on_edit_item())
@@ -644,6 +661,7 @@ class MainWindow(ttk.Frame):
                     it.get("code") or "-",
                     it["name"],
                     it.get("unit") or "-",
+                    it.get("category") or "-",
                     it.get("notes") or "-",
                     format_number_id(bal),
                 ),
@@ -832,6 +850,38 @@ class MainWindow(ttk.Frame):
 
         self._update_pagination_ui()
         self._on_trans_selected()
+
+    def _show_items_filter_menu(self, _event=None) -> None:
+        """Show native popup menu for toggling Kategori and Catatan columns on items table."""
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_checkbutton(
+            label="Kategori",
+            variable=self._show_item_category_var,
+            command=self._apply_items_tree_columns,
+        )
+        menu.add_checkbutton(
+            label="Catatan",
+            variable=self._show_item_notes_var,
+            command=self._apply_items_tree_columns,
+        )
+        x = self.left_filter_btn.winfo_rootx()
+        y = self.left_filter_btn.winfo_rooty() + self.left_filter_btn.winfo_height()
+        menu.tk_popup(x, y)
+
+    def _apply_items_tree_columns(self) -> None:
+        """Update visible columns on items_tree and filter indicator."""
+        show_cat = self._show_item_category_var.get()
+        show_notes = self._show_item_notes_var.get()
+        cols = []
+        if show_cat:
+            cols.append("category")
+        cols.extend(["code", "name", "unit", "balance"])
+        if show_notes:
+            cols.append("notes")
+        self.items_tree["displaycolumns"] = tuple(cols)
+
+        is_modified = show_cat or show_notes
+        self.left_filter_btn.config(text="▽•" if is_modified else "▽")
 
     def _show_trans_filter_menu(self, _event=None) -> None:
         """Show native popup menu for filtering Masuk/Keluar and toggling price columns."""

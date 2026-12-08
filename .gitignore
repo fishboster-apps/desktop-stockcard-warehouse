@@ -23,3 +23,6 @@ api/.phpunit.result.cache
 api/public/hot
 api/public/storage
 api/storage/*.key
+
+# Hidden docs
+docs/.hide/

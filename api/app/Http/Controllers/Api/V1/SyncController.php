@@ -23,6 +23,7 @@ class SyncController extends Controller
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.notes' => ['nullable', 'string'],
+            'items.*.category' => ['nullable', 'string', 'max:100'],
             'items.*.latest_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.updated_at' => ['required', 'date'],
             'items.*.deleted_at' => ['nullable', 'date'],
@@ -65,6 +66,7 @@ class SyncController extends Controller
                         'name' => $itemData['name'],
                         'unit' => $itemData['unit'] ?? null,
                         'notes' => $itemData['notes'] ?? null,
+                        'category' => $itemData['category'] ?? null,
                         'latest_price' => $itemData['latest_price'] ?? 0,
                         'updated_at' => $incomingUpdatedAt,
                     ]);
@@ -81,6 +83,7 @@ class SyncController extends Controller
                             'name' => $itemData['name'],
                             'unit' => $itemData['unit'] ?? null,
                             'notes' => $itemData['notes'] ?? null,
+                            'category' => $itemData['category'] ?? $existing->category ?? null,
                             'latest_price' => $itemData['latest_price'] ?? $existing->latest_price ?? 0,
                             'updated_at' => $incomingUpdatedAt,
                             'deleted_at' => $incomingDeletedAt,

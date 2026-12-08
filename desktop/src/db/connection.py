@@ -188,6 +188,8 @@ def _ensure_price_columns(conn: sqlite3.Connection) -> None:
     with conn:
         if items_cols and "latest_price" not in items_cols:
             conn.execute("ALTER TABLE items ADD COLUMN latest_price REAL NOT NULL DEFAULT 0;")
+        if items_cols and "category" not in items_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN category TEXT;")
         if trans_cols:
             if "unit_price" not in trans_cols:
                 conn.execute("ALTER TABLE transactions ADD COLUMN unit_price REAL NOT NULL DEFAULT 0;")

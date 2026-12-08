@@ -113,7 +113,7 @@ class SyncService:
     def _get_pending_items(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             """
-            SELECT uuid, type, code, name, unit, notes, latest_price, updated_at, deleted_at
+            SELECT uuid, type, code, name, unit, notes, category, latest_price, updated_at, deleted_at
             FROM items
             WHERE sync_status = 'pending'
             ORDER BY id ASC
@@ -163,8 +163,8 @@ class SyncService:
                 if not existing:
                     self.conn.execute(
                         """
-                        INSERT INTO items (type, code, name, unit, notes, latest_price, uuid, sync_status, updated_at, deleted_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
+                        INSERT INTO items (type, code, name, unit, notes, category, latest_price, uuid, sync_status, updated_at, deleted_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                         """,
                         (
                             item["type"],
@@ -172,6 +172,7 @@ class SyncService:
                             item["name"],
                             item.get("unit"),
                             item.get("notes"),
+                            item.get("category"),
                             float(item.get("latest_price") or 0.0),
                             item["uuid"],
                             item["updated_at"],
@@ -183,7 +184,7 @@ class SyncService:
                     self.conn.execute(
                         """
                         UPDATE items
-                        SET type = ?, code = ?, name = ?, unit = ?, notes = ?, latest_price = ?,
+                        SET type = ?, code = ?, name = ?, unit = ?, notes = ?, category = ?, latest_price = ?,
                             sync_status = 'synced', updated_at = ?, deleted_at = ?
                         WHERE id = ?
                         """,
@@ -193,6 +194,7 @@ class SyncService:
                             item["name"],
                             item.get("unit"),
                             item.get("notes"),
+                            item.get("category"),
                             float(item.get("latest_price") or 0.0),
                             item["updated_at"],
                             item.get("deleted_at"),

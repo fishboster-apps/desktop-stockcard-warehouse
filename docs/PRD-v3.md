@@ -29,6 +29,7 @@ StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop of
   - Mengedit `unit_price` pada transaksi lama hanya memperbarui *snapshot* record tersebut (`unit_price` dan `total_price`) tanpa mengubah `items.latest_price` saat ini.
 - **Perhitungan Pengeluaran Bulanan:**
   - Pengeluaran periode dihitung dari penjumlahan `total_price` transaksi **Keluar (`out_qty > 0`)** pada rentang tanggal/bulan terkait.
+- **Kategori Opsional (`category`):** Master item (`FINISHED_GOODS` & `RAW_MATERIAL`) mendukung field opsional `category` (`nullable`) di bagian **Opsi Lanjutan** untuk kebutuhan pengelompokan dan persiapan filter/rekap Web App v4 tanpa mengubah kebiasaan input harian.
 - **Tampilan Panel Riwayat Transaksi (`MainWindow`):**
   - Menyediakan tombol ikon **Filter & Kolom** ringkas di sebelah kanan teks petunjuk (`"Pilih item di sebelah kiri..."`), rata kanan tabel, dengan ukuran seimbang terhadap tinggi teks.
   - Mengklik ikon memunculkan *popup menu* native (`tk.Menu`) berisi dua bagian terpisah: Filter Transaksi (`Masuk`, `Keluar` — default keduanya `ON`, minimal 1 aktif) dan Kolom Tambahan (`Harga Satuan`, `Total Harga` — default `OFF`).
@@ -118,6 +119,7 @@ StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop of
 ### 6.1. Penambahan pada SQLite Lokal (`desktop/src/db/schema.sql` & Migrasi v1/v2 → v3)
 1. **Tabel `items`** — penambahan kolom:
    - `latest_price REAL NOT NULL DEFAULT 0` — harga satuan acuan terbaru (dalam Rupiah).
+   - `category TEXT` — sub-kategori opsional (`NULL` secara default).
 2. **Tabel `transactions`** — penambahan kolom:
    - `unit_price REAL NOT NULL DEFAULT 0` — snapshot harga satuan pada saat transaksi terjadi.
    - `total_price REAL NOT NULL DEFAULT 0` — nilai total transaksi (`(in_qty + out_qty) * unit_price`).
@@ -127,6 +129,7 @@ StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop of
 ### 6.2. Penambahan pada Laravel MySQL (Server)
 1. **Tabel `items`** — penambahan kolom:
    - `latest_price` (`DECIMAL(15, 2) NOT NULL DEFAULT 0`) setelah `notes`.
+   - `category` (`VARCHAR(100) NULL`) setelah `notes`.
 2. **Tabel `stock_transactions`** — penambahan kolom:
    - `unit_price` (`DECIMAL(15, 2) NOT NULL DEFAULT 0`) setelah `out_qty`.
    - `total_price` (`DECIMAL(15, 2) NOT NULL DEFAULT 0`) setelah `unit_price`.
@@ -148,7 +151,7 @@ StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop of
 - **Bulk Transaksi (`bulk_trans_dialog.py`):**
   - Tambahkan toggle **`Opsi Lanjutan: Tampilkan Kolom Harga`** (default `OFF`) di header/toolbar form bulk sehingga tampilan tabel cepat harian tidak menyempit.
 - **Master Item (`item_dialog.py`):**
-  - Field `Harga Acuan Terakhir (Rp)` diletakkan di bagian **Opsi Lanjutan** (default tertutup, opsional diisi saat membuat/mengedit master item).
+  - Bagian **Opsi Lanjutan** (default tertutup) memuat field opsional `Kategori` (untuk Produk Jadi & Bahan Baku) serta `Harga Acuan Terakhir (Rp)` (khusus Bahan Baku).
 
 ### 8.2. Matriks Konsistensi Checkbox `ExportDialog`
 Pengelompokan opsi pada [export_dialog.py](file:///d:/SandBox/Antigravity/stockCard/desktop/src/ui/export_dialog.py) dirancang agar tidak tumpang tindih:

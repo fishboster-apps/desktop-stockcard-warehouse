@@ -53,18 +53,19 @@ class ItemDialog(tk.Toplevel):
         self.bind("<Escape>", lambda e: self.destroy())
 
     def _center_window(self, parent: tk.Widget, width: int = 480, height: int = 390) -> None:
+        self.minsize(width, 0)
         self.update_idletasks()
+        req_h = max(height, self.winfo_reqheight())
         try:
             p_x = parent.winfo_rootx()
             p_y = parent.winfo_rooty()
             p_w = parent.winfo_width()
-            p_h = parent.winfo_height()
             x = p_x + max(0, (p_w - width) // 2)
-            y = p_y + max(0, (p_h - height) // 2)
+            y = max(20, p_y + 100)
         except Exception:
             x = 200
-            y = 200
-        self.geometry(f"{width}x{height}+{x}+{y}")
+            y = 120
+        self.geometry(f"{width}x{req_h}+{x}+{y}")
 
     def _build_ui(self, action_title: str, type_display: str) -> None:
         container = ttk.Frame(self, padding=20)
@@ -116,9 +117,11 @@ class ItemDialog(tk.Toplevel):
 
         form_frame.columnconfigure(1, weight=1)
 
-        # Collapsible Opsi Lanjutan (Harga Acuan)
+        # Collapsible Opsi Lanjutan (Kategori untuk semua; Harga Acuan khusus Bahan Baku)
         default_lp = float((self.item_data or {}).get("latest_price") or 0.0)
+        default_cat = (self.item_data or {}).get("category") or ""
         self._adv_expanded = tk.BooleanVar(value=False)
+        self.category_var = tk.StringVar(value=default_cat)
         self.latest_price_var = tk.StringVar(value=format_number_id(default_lp) if default_lp else "0")
 
         self._adv_toggle = ttk.Label(
@@ -127,18 +130,27 @@ class ItemDialog(tk.Toplevel):
             font=FONT_BODY_BOLD,
             cursor="hand2",
         )
-        if self.item_type == "RAW_MATERIAL":
-            self._adv_toggle.pack(anchor="w", pady=(8, 0))
+        self._adv_toggle.pack(anchor="w", pady=(8, 0))
 
         self._adv_frame = ttk.Frame(container)
-        ttk.Label(self._adv_frame, text="Harga Acuan Terakhir (Rp):", font=FONT_BODY_BOLD).grid(
+        ttk.Label(self._adv_frame, text="Kategori:", font=FONT_BODY_BOLD).grid(
             row=0, column=0, sticky="w", pady=6
         )
-        self.latest_price_entry = ttk.Entry(
-            self._adv_frame, textvariable=self.latest_price_var, font=FONT_BODY, justify="right"
+        self.category_entry = ttk.Entry(
+            self._adv_frame, textvariable=self.category_var, font=FONT_BODY
         )
-        self.latest_price_entry.grid(row=0, column=1, sticky="ew", pady=6, padx=(10, 0))
-        make_numeric_entry(self.latest_price_entry)
+        self.category_entry.grid(row=0, column=1, sticky="ew", pady=6, padx=(10, 0))
+
+        if self.item_type == "RAW_MATERIAL":
+            ttk.Label(self._adv_frame, text="Harga Acuan (Rp):", font=FONT_BODY_BOLD).grid(
+                row=1, column=0, sticky="w", pady=6
+            )
+            self.latest_price_entry = ttk.Entry(
+                self._adv_frame, textvariable=self.latest_price_var, font=FONT_BODY, justify="right"
+            )
+            self.latest_price_entry.grid(row=1, column=1, sticky="ew", pady=6, padx=(10, 0))
+            make_numeric_entry(self.latest_price_entry)
+
         self._adv_frame.columnconfigure(1, weight=1)
 
         def _toggle_adv(_e=None) -> None:
@@ -147,11 +159,11 @@ class ItemDialog(tk.Toplevel):
             if exp:
                 self._adv_toggle.config(text="▼ Opsi Lanjutan")
                 self._adv_frame.pack(fill="x", after=self._adv_toggle)
-                self.geometry("460x410")
             else:
                 self._adv_toggle.config(text="▶ Opsi Lanjutan")
                 self._adv_frame.pack_forget()
-                self.geometry("460x355")
+            self.update_idletasks()
+            self.geometry(f"480x{self.winfo_reqheight()}")
 
         self._adv_toggle.bind("<Button-1>", _toggle_adv)
 
@@ -200,6 +212,7 @@ class ItemDialog(tk.Toplevel):
             self.name_entry.focus_set()
             return
 
+        category = self.category_var.get().strip() or None
         raw_lp = self.latest_price_var.get().strip()
         try:
             latest_price = parse_number_id(raw_lp) if raw_lp else 0.0
@@ -220,6 +233,7 @@ class ItemDialog(tk.Toplevel):
                     unit=unit,
                     notes=notes,
                     latest_price=latest_price,
+                    category=category,
                 )
                 result_item = updated_item
             else:
@@ -230,6 +244,7 @@ class ItemDialog(tk.Toplevel):
                     unit=unit,
                     notes=notes,
                     latest_price=latest_price,
+                    category=category,
                 )
                 result_item = new_item
 

@@ -22,6 +22,7 @@ def create_item(
     unit: Optional[str],
     notes: Optional[str] = None,
     latest_price: float = 0.0,
+    category: Optional[str] = None,
 ) -> int:
     """Insert a new item and return its generated ID."""
     clean_type = item_type.strip().upper()
@@ -29,6 +30,7 @@ def create_item(
     clean_name = name.strip()
     clean_unit = _normalize_str(unit)
     clean_notes = _normalize_str(notes)
+    clean_category = _normalize_str(category)
     float_price = float(latest_price or 0.0)
 
     if not clean_name:
@@ -42,10 +44,10 @@ def create_item(
     cursor = conn.cursor()
     cursor.execute(
         """
-        INSERT INTO items (type, code, name, unit, notes, latest_price, uuid, sync_status, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+        INSERT INTO items (type, code, name, unit, notes, category, latest_price, uuid, sync_status, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
         """,
-        (clean_type, clean_code, clean_name, clean_unit, clean_notes, float_price, item_uuid, now_utc),
+        (clean_type, clean_code, clean_name, clean_unit, clean_notes, clean_category, float_price, item_uuid, now_utc),
     )
     conn.commit()
     return cursor.lastrowid  # type: ignore[return-value]
@@ -59,12 +61,14 @@ def update_item(
     unit: Optional[str],
     notes: Optional[str] = None,
     latest_price: Optional[float] = None,
+    category: Optional[str] = None,
 ) -> bool:
     """Update existing item attributes. Returns True if row was updated."""
     clean_code = _normalize_str(code)
     clean_name = name.strip()
     clean_unit = _normalize_str(unit)
     clean_notes = _normalize_str(notes)
+    clean_category = _normalize_str(category)
     float_price = float(latest_price or 0.0)
 
     if not clean_name:
@@ -76,19 +80,19 @@ def update_item(
         cursor.execute(
             """
             UPDATE items
-            SET code = ?, name = ?, unit = ?, notes = ?, latest_price = ?, sync_status = 'pending', updated_at = ?
+            SET code = ?, name = ?, unit = ?, notes = ?, category = ?, latest_price = ?, sync_status = 'pending', updated_at = ?
             WHERE id = ?
             """,
-            (clean_code, clean_name, clean_unit, clean_notes, float(latest_price), now_utc, item_id),
+            (clean_code, clean_name, clean_unit, clean_notes, clean_category, float(latest_price), now_utc, item_id),
         )
     else:
         cursor.execute(
             """
             UPDATE items
-            SET code = ?, name = ?, unit = ?, notes = ?, sync_status = 'pending', updated_at = ?
+            SET code = ?, name = ?, unit = ?, notes = ?, category = ?, sync_status = 'pending', updated_at = ?
             WHERE id = ?
             """,
-            (clean_code, clean_name, clean_unit, clean_notes, now_utc, item_id),
+            (clean_code, clean_name, clean_unit, clean_notes, clean_category, now_utc, item_id),
         )
     conn.commit()
     return cursor.rowcount > 0
@@ -126,7 +130,7 @@ def get_item_by_id(conn: sqlite3.Connection, item_id: int) -> Optional[Dict[str,
     """Retrieve single item by ID as dictionary, or None if not found."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, type, code, name, unit, notes, latest_price FROM items WHERE id = ? AND deleted_at IS NULL",
+        "SELECT id, type, code, name, unit, notes, category, latest_price FROM items WHERE id = ? AND deleted_at IS NULL",
         (item_id,),
     )
     row = cursor.fetchone()
@@ -147,7 +151,7 @@ def get_items_by_type(
         pattern = f"%{trimmed_query}%"
         cursor.execute(
             """
-            SELECT id, type, code, name, unit, notes, latest_price
+            SELECT id, type, code, name, unit, notes, category, latest_price
             FROM items
             WHERE type = ? AND deleted_at IS NULL AND (name LIKE ? OR code LIKE ?)
             ORDER BY name ASC, id ASC
@@ -157,7 +161,7 @@ def get_items_by_type(
     else:
         cursor.execute(
             """
-            SELECT id, type, code, name, unit, notes, latest_price
+            SELECT id, type, code, name, unit, notes, category, latest_price
             FROM items
             WHERE type = ? AND deleted_at IS NULL
             ORDER BY name ASC, id ASC

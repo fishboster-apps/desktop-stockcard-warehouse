@@ -25,6 +25,7 @@ class Item extends Model
         'name',
         'unit',
         'notes',
+        'category',
         'latest_price',
         'updated_at',
     ];
