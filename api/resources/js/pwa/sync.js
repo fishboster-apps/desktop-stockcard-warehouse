@@ -25,20 +25,42 @@ export function showToast(message) {
   }, 2000);
 }
 
+const ICON_SHIELD_OFF = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m2 2 20 20"></path>
+    <path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"></path>
+    <path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"></path>
+  </svg>
+`;
+
 export async function handleUnauthorized() {
   await clearAllData();
   const main = document.getElementById('view-container');
   const nav = document.querySelector('.pwa-bottom-nav');
   const banner = document.getElementById('sync-banner');
+  const topbarActions = document.querySelector('.pwa-topbar-actions');
+  const topbarTitle = document.getElementById('topbar-warehouse');
+  const pwaMain = document.getElementById('pwa-main');
+
   if (banner) banner.hidden = true;
   if (nav) nav.style.display = 'none';
+  if (topbarActions) topbarActions.style.display = 'none';
+  if (topbarTitle) topbarTitle.textContent = 'Kartu Stok';
+  if (pwaMain) pwaMain.classList.add('is-unauth');
+
   if (main) {
     main.innerHTML = `
-      <div class="pwa-card">
-        <div class="pwa-section-title" style="margin-top: 0;">Sesi Tidak Aktif</div>
-        <p class="pwa-row-sub" style="margin: 0;">
-          Sesi perangkat ini telah berakhir atau diputus dari server. Silakan pindai ulang QR Code dari Pengaturan Server di aplikasi Desktop.
-        </p>
+      <div class="pwa-unauth-wrap">
+        <section class="pwa-card pwa-unauth-card" aria-labelledby="session-expired-title">
+          <div class="pwa-unauth-icon">${ICON_SHIELD_OFF}</div>
+          <h1 class="pwa-unauth-title" id="session-expired-title">Sesi Tidak Aktif</h1>
+          <p class="pwa-unauth-text">
+            Sesi perangkat ini telah berakhir atau diputus dari server. Silakan pindai ulang QR Code dari Pengaturan Server di aplikasi Desktop.
+          </p>
+          <div class="pwa-unauth-note">
+            Untuk keamanan, akses hanya dapat dibuka melalui QR Code baru dari Desktop.
+          </div>
+        </section>
       </div>
     `;
   }
@@ -51,6 +73,21 @@ export async function updateConnectionAndGate() {
   const statusText = document.getElementById('status-text');
   const banner = document.getElementById('sync-banner');
   const bannerText = document.getElementById('sync-banner-text');
+  const topbarSyncBtn = document.getElementById('btn-topbar-sync');
+  const isSyncing = Boolean(window.__pwaIsSyncing);
+
+  if (topbarSyncBtn) {
+    topbarSyncBtn.classList.toggle('has-dirty', dirtyCount > 0);
+    topbarSyncBtn.classList.toggle('is-syncing', isSyncing);
+    topbarSyncBtn.disabled = !isOnline || isSyncing;
+    topbarSyncBtn.title = !isOnline
+      ? 'Offline — tidak dapat sinkron'
+      : isSyncing
+        ? 'Sedang menyinkronkan...'
+        : dirtyCount > 0
+          ? `Sinkronkan (${dirtyCount} perubahan belum dikirim)`
+          : 'Sinkronkan data';
+  }
 
   if (chip && statusText) {
     if (!isOnline) {
@@ -83,13 +120,20 @@ export async function updateConnectionAndGate() {
 }
 
 export async function syncNow() {
+  if (window.__pwaIsSyncing) return false;
   if (!navigator.onLine) {
     showToast('Sedang offline. Hubungkan internet untuk sync.');
     return false;
   }
 
+  window.__pwaIsSyncing = true;
   const btnBanner = document.getElementById('btn-banner-sync');
+  const btnTopbar = document.getElementById('btn-topbar-sync');
   if (btnBanner) btnBanner.disabled = true;
+  if (btnTopbar) {
+    btnTopbar.disabled = true;
+    btnTopbar.classList.add('is-syncing');
+  }
 
   try {
     const dirtyItems = await getDirtyRecords('items');
@@ -123,39 +167,66 @@ export async function syncNow() {
       }
 
       const pushData = await pushRes.json();
-      await clearDirtyFlags('items', pushData.synced_items || itemBatch.map((x) => x.uuid));
-      await clearDirtyFlags('transactions', pushData.synced_transactions || transBatch.map((x) => x.uuid));
+      const syncedItemUuids = Array.isArray(pushData.synced_item_uuids) ? pushData.synced_item_uuids : [];
+      const syncedTransUuids = Array.isArray(pushData.synced_transaction_uuids)
+        ? pushData.synced_transaction_uuids
+        : [];
+      await clearDirtyFlags('items', syncedItemUuids);
+      await clearDirtyFlags('transactions', syncedTransUuids);
     }
 
-    // Pull updates
+    // Pull updates across all pages before advancing last_sync_at
     const lastSyncAt = await getMeta('last_sync_at');
-    const pullUrl = lastSyncAt
-      ? `/web-api/sync/pull?since=${encodeURIComponent(lastSyncAt)}`
-      : '/web-api/sync/pull';
+    let itemsPage = 1;
+    let transactionsPage = 1;
+    let firstServerTime = null;
+    let hasMore = true;
 
-    const pullRes = await fetch(pullUrl, {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    });
+    while (hasMore) {
+      const params = new URLSearchParams({
+        items_page: String(itemsPage),
+        transactions_page: String(transactionsPage),
+        per_page: String(BATCH_SIZE),
+      });
+      if (lastSyncAt) {
+        params.set('since', lastSyncAt);
+      }
 
-    if (pullRes.status === 401) {
-      await handleUnauthorized();
-      return false;
+      const pullRes = await fetch(`/web-api/sync/pull?${params.toString()}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (pullRes.status === 401) {
+        await handleUnauthorized();
+        return false;
+      }
+
+      if (!pullRes.ok) {
+        throw new Error(`Pull gagal (${pullRes.status})`);
+      }
+
+      const pullData = await pullRes.json();
+      if (!firstServerTime && pullData.server_time) {
+        firstServerTime = pullData.server_time;
+      }
+
+      const pulledItems = (pullData.items || []).map((it) => ({ ...it, is_dirty: 0 }));
+      const pulledTrans = (pullData.transactions || []).map((tr) => ({ ...tr, is_dirty: 0 }));
+
+      await putMany('items', pulledItems);
+      await putMany('transactions', pulledTrans);
+
+      hasMore = Boolean(pullData.has_more);
+      if (hasMore) {
+        itemsPage += 1;
+        transactionsPage += 1;
+      }
     }
 
-    if (!pullRes.ok) {
-      throw new Error(`Pull gagal (${pullRes.status})`);
-    }
-
-    const pullData = await pullRes.json();
-    const pulledItems = (pullData.items || []).map((it) => ({ ...it, is_dirty: 0 }));
-    const pulledTrans = (pullData.transactions || []).map((tr) => ({ ...tr, is_dirty: 0 }));
-
-    await putMany('items', pulledItems);
-    await putMany('transactions', pulledTrans);
-    if (pullData.server_time) {
-      await setMeta('last_sync_at', pullData.server_time);
+    if (firstServerTime) {
+      await setMeta('last_sync_at', firstServerTime);
     }
 
     await updateConnectionAndGate();
@@ -165,6 +236,12 @@ export async function syncNow() {
     showToast(err.message || 'Gagal melakukan sinkronisasi');
     return false;
   } finally {
+    window.__pwaIsSyncing = false;
     if (btnBanner) btnBanner.disabled = false;
+    if (btnTopbar) {
+      btnTopbar.classList.remove('is-syncing');
+      btnTopbar.disabled = !navigator.onLine;
+    }
+    await updateConnectionAndGate();
   }
 }

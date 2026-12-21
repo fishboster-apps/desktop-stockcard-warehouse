@@ -12,10 +12,13 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 Route::prefix('v1')->middleware(['address.key', 'throttle:stockcard-api'])->group(function () {
-    Route::prefix('auth')->middleware('warehouse.key')->group(function () {
-        Route::post('/register', [AuthController::class, 'register']);
-        Route::post('/login', [AuthController::class, 'login']);
-    });
+    Route::prefix('auth')
+        ->middleware(['warehouse.key', 'throttle:stockcard-auth'])
+        ->withoutMiddleware('throttle:stockcard-api')
+        ->group(function () {
+            Route::post('/register', [AuthController::class, 'register']);
+            Route::post('/login', [AuthController::class, 'login']);
+        });
 
     Route::prefix('sync')
         ->middleware(['auth:sanctum', 'throttle:stockcard-sync'])

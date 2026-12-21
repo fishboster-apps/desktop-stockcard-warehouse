@@ -12,64 +12,78 @@ function currentYearMonth() {
   return new Date().toISOString().slice(0, 7);
 }
 
+const ICON_CHEVRON_RIGHT = `
+  <svg class="pwa-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m9 18 6-6-6-6"></path>
+  </svg>
+`;
+
 export async function renderSummaryView(container, { state, onOpenDetail }) {
   const yearMonth = state.summaryMonth || currentYearMonth();
   const metrics = await getSummaryMetrics(yearMonth);
+  const lowCount = metrics.lowStockItems.length;
 
   container.innerHTML = `
-    <div class="pwa-card" style="margin-bottom: 10px;">
-      <div class="pwa-field" style="margin-bottom: 0;">
-        <label for="r-month">Periode Bulan</label>
-        <input type="month" id="r-month" value="${esc(yearMonth)}">
-      </div>
-    </div>
+    <section class="pwa-card pwa-period-card" aria-label="Pilih periode">
+      <label for="r-month" class="pwa-period-label">Periode Bulan</label>
+      <input type="month" id="r-month" value="${esc(yearMonth)}" class="pwa-period-input pwa-tabular">
+    </section>
 
-    <div class="pwa-metrics-grid">
-      <div class="pwa-metric-card">
+    <section class="pwa-metrics-grid" aria-label="Metrik ringkasan stok">
+      <article class="pwa-metric-card">
         <span class="pwa-metric-label">Produk Jadi</span>
         <strong class="pwa-metric-value">${formatNumberId(metrics.totalFinished)}</strong>
-      </div>
-      <div class="pwa-metric-card">
+      </article>
+      <article class="pwa-metric-card">
         <span class="pwa-metric-label">Bahan Baku</span>
         <strong class="pwa-metric-value">${formatNumberId(metrics.totalRaw)}</strong>
-      </div>
-      <div class="pwa-metric-card">
+      </article>
+      <article class="pwa-metric-card">
         <span class="pwa-metric-label">Mutasi Bulan Ini</span>
         <strong class="pwa-metric-value">${formatNumberId(metrics.monthTransCount)}</strong>
-      </div>
-      <div class="pwa-metric-card">
+      </article>
+      <article class="pwa-metric-card">
         <span class="pwa-metric-label">Stok &le; 0</span>
-        <strong class="pwa-metric-value ${metrics.lowStockItems.length > 0 ? 'is-negative' : ''}">
-          ${formatNumberId(metrics.lowStockItems.length)}
+        <strong class="pwa-metric-value ${lowCount > 0 ? 'is-negative' : ''}">
+          ${formatNumberId(lowCount)}
         </strong>
-      </div>
+      </article>
+    </section>
+
+    <section class="pwa-card pwa-expense-card" aria-label="Pengeluaran bahan baku">
+      <div class="pwa-expense-label">Pengeluaran Bahan Baku (${esc(yearMonth)})</div>
+      <div class="pwa-expense-value">${formatCurrencyId(metrics.monthRawExpense)}</div>
+      <div class="pwa-row-sub">Hanya dihitung dari transaksi masuk Bahan Baku.</div>
+    </section>
+
+    <div class="pwa-section-head">
+      <h2 class="pwa-section-title" style="margin: 0;">Barang Stok Kosong / Minus</h2>
+      <span class="pwa-count-pill ${lowCount > 0 ? 'is-danger' : 'is-ok'}">${formatNumberId(lowCount)}</span>
     </div>
 
-    <div class="pwa-card" style="margin: 10px 0;">
-      <div class="pwa-metric-label">Pengeluaran Bahan Baku (${esc(yearMonth)})</div>
-      <div class="pwa-metric-value" style="margin-top: 4px;">${formatCurrencyId(metrics.monthRawExpense)}</div>
-    </div>
-
-    <div class="pwa-section-title">Barang Stok Kosong / Minus</div>
-    <div class="pwa-list">
+    <section class="pwa-list" aria-label="Daftar barang stok kosong atau minus">
       ${
-        metrics.lowStockItems.length === 0
+        lowCount === 0
           ? `<div class="pwa-empty">Semua barang memiliki stok positif.</div>`
           : metrics.lowStockItems
-              .map(
-                (it) => `
-                <button type="button" class="pwa-row" data-uuid="${esc(it.uuid)}">
-                  <div class="pwa-row-main">
-                    <span class="pwa-row-title">${esc(it.name)}</span>
-                    <span class="pwa-row-value is-negative">${formatNumberId(it.balance)} ${esc(it.unit || '')}</span>
-                  </div>
-                  <div class="pwa-row-sub">${esc(it.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi')}</div>
-                </button>
-              `
-              )
+              .map((it) => {
+                const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
+                return `
+                  <button type="button" class="pwa-row pwa-item-card" data-uuid="${esc(it.uuid)}">
+                    <div class="pwa-item-info">
+                      <div class="pwa-item-name">${esc(it.name)}</div>
+                      <div class="pwa-row-sub">${esc(it.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi')}</div>
+                    </div>
+                    <div class="pwa-summary-right">
+                      <span class="pwa-item-bal is-negative">${formatNumberId(it.balance)}${unitHtml}</span>
+                      ${ICON_CHEVRON_RIGHT}
+                    </div>
+                  </button>
+                `;
+              })
               .join('')
       }
-    </div>
+    </section>
   `;
 
   container.querySelector('#r-month').addEventListener('change', (e) => {

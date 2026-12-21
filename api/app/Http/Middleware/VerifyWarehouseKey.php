@@ -23,7 +23,7 @@ class VerifyWarehouseKey
 
         $warehouse = Warehouse::where('code', $warehouseCode)->first();
         if (! $warehouse) {
-            if ($request->is('api/v1/auth/register')) {
+            if ($request->is('api/v1/auth/register') && config('stockcard.allow_auto_create_warehouse', false)) {
                 $warehouse = Warehouse::create([
                     'code' => $warehouseCode,
                     'warehouse_key' => Hash::make($warehouseKey),

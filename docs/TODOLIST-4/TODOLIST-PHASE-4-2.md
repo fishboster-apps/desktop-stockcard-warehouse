@@ -4,7 +4,7 @@ Target fase ini adalah menambahkan fitur **`🌐 Buka Web`** pada dialog **Penga
 
 ## 1. Dependensi QR Code (`desktop/requirements.txt`)
 - [x] Tambahkan `qrcode>=7.4` ke `desktop/requirements.txt` dan install ke `.venv` (memanfaatkan `Pillow` yang sudah tersedia untuk render `ImageTk.PhotoImage` di `tkinter`).
-- [ ] Verifikasi `KartuStok.spec` tetap dapat mem-bundle modul `qrcode` tanpa missing import saat build `.exe`.
+- [x] Verifikasi `KartuStok.spec` tetap dapat mem-bundle modul `qrcode` tanpa missing import saat build `.exe`.
 
 ## 2. Client API Pairing & Sesi (`desktop/src/services/sync_client.py`)
 - [x] Tambahkan method `create_web_pairing_token()` yang memanggil `POST /api/v1/web-auth/pairing-token` (mengembalikan `pairing_url` dan `expires_at`).

@@ -24,6 +24,19 @@ function createEmptyRow() {
   };
 }
 
+const ICON_CLOSE = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18"></path>
+    <path d="m6 6 12 12"></path>
+  </svg>
+`;
+
+const ICON_CHEVRON = `
+  <svg class="pwa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6"></path>
+  </svg>
+`;
+
 export async function renderBulkView(container, { state }) {
   const mode = state.bulkMode || 'IN'; // 'IN' | 'OUT'
   const dateVal = state.bulkDate || todayDateStr();
@@ -34,99 +47,115 @@ export async function renderBulkView(container, { state }) {
 
   const items = await getActiveItemsWithBalance();
   const itemMap = new Map(items.map((it) => [it.uuid, it]));
+  const filledCount = state.bulkRows.filter((r) => r.item_uuid && Number(r.qty) > 0).length;
+
+  const updateSaveLabel = () => {
+    const btn = container.querySelector('#btn-save-bulk');
+    if (!btn) return;
+    const count = state.bulkRows.filter((r) => r.item_uuid && Number(r.qty) > 0).length;
+    const modeLabel = mode === 'IN' ? 'Masuk' : 'Keluar';
+    btn.textContent = count > 0 ? `Simpan Semua · ${modeLabel} (${count})` : `Simpan Semua (${modeLabel})`;
+  };
 
   container.innerHTML = `
-    <div class="pwa-segmented" role="tablist">
-      <button type="button" class="pwa-seg-btn ${mode === 'IN' ? 'is-active' : ''}" data-mode="IN">Massal: Masuk</button>
-      <button type="button" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active' : ''}" data-mode="OUT">Massal: Keluar</button>
-    </div>
-
-    <div class="pwa-card" style="margin-bottom: 10px;">
-      <div class="pwa-field">
-        <label for="m-date">Tanggal *</label>
-        <input type="date" id="m-date" value="${esc(dateVal)}">
+    <div class="pwa-bulk-wrap">
+      <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal">
+        <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Massal: Masuk</button>
+        <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Massal: Keluar</button>
       </div>
-      <div class="pwa-field" style="margin-bottom: 0;">
-        <label for="m-desc">Keterangan Umum *</label>
-        <input type="text" id="m-desc" value="${esc(descVal)}" placeholder="Misal: Penerimaan Supplier / Produksi">
-      </div>
-    </div>
 
-    <div id="bulk-rows">
-      ${state.bulkRows
-        .map((row, idx) => {
-          const selectedItem = itemMap.get(row.item_uuid);
-          const isRaw = selectedItem?.type === 'RAW_MATERIAL';
-          const priceVal = row.unit_price !== '' ? row.unit_price : selectedItem?.latest_price ?? 0;
+      <section class="pwa-card pwa-bulk-header-card" aria-label="Informasi umum transaksi massal">
+        <div class="pwa-field">
+          <label for="m-date">Tanggal <span class="pwa-req" aria-hidden="true">*</span></label>
+          <input type="date" id="m-date" value="${esc(dateVal)}" class="pwa-tabular">
+        </div>
+        <div class="pwa-field" style="margin-bottom: 0;">
+          <label for="m-desc">Keterangan Umum <span class="pwa-req" aria-hidden="true">*</span></label>
+          <input type="text" id="m-desc" value="${esc(descVal)}" placeholder="Misal: Penerimaan Supplier / Produksi">
+        </div>
+      </section>
 
-          return `
-            <div class="pwa-card pwa-bulk-card" data-idx="${idx}">
-              <div class="pwa-bulk-head">
-                <strong>Barang #${idx + 1}</strong>
-                ${
-                  state.bulkRows.length > 1
-                    ? `<button type="button" class="btn btn-secondary btn-sm btn-remove-row" data-idx="${idx}" aria-label="Hapus baris">✕</button>`
-                    : ''
-                }
-              </div>
+      <div id="bulk-rows">
+        ${state.bulkRows
+          .map((row, idx) => {
+            const selectedItem = itemMap.get(row.item_uuid);
+            const isRaw = selectedItem?.type === 'RAW_MATERIAL';
+            const distOrExpLabel = isRaw ? 'Expired (Exp)' : 'Distribusi';
+            const qtyLabel = selectedItem?.unit ? `Jumlah (${esc(selectedItem.unit)})` : 'Jumlah';
+            const priceVal = row.unit_price !== '' ? row.unit_price : selectedItem?.latest_price ?? 0;
 
-              <div class="pwa-field">
-                <label>Nama Barang *</label>
-                <select class="m-item" data-idx="${idx}">
-                  <option value="">-- Pilih Barang --</option>
-                  ${items
-                    .map(
-                      (it) =>
-                        `<option value="${esc(it.uuid)}" ${it.uuid === row.item_uuid ? 'selected' : ''}>${esc(it.name)} (${esc(it.unit || '-')})</option>`
-                    )
-                    .join('')}
-                </select>
-              </div>
+            return `
+              <article class="pwa-card pwa-bulk-card" data-idx="${idx}">
+                <header class="pwa-bulk-head">
+                  <strong>Barang #${idx + 1}</strong>
+                  ${
+                    state.bulkRows.length > 1
+                      ? `<button type="button" class="pwa-bulk-remove btn-remove-row" data-idx="${idx}" aria-label="Hapus Barang #${idx + 1}">${ICON_CLOSE}</button>`
+                      : ''
+                  }
+                </header>
 
-              <div class="pwa-field-row">
                 <div class="pwa-field">
-                  <label>No. Batch</label>
-                  <input type="text" class="m-batch" data-idx="${idx}" value="${esc(row.batch_no)}" placeholder="Opsional">
+                  <label for="m-item-${idx}">Nama Barang <span class="pwa-req" aria-hidden="true">*</span></label>
+                  <select id="m-item-${idx}" class="m-item" data-idx="${idx}">
+                    <option value="">-- Pilih Barang --</option>
+                    ${items
+                      .map(
+                        (it) =>
+                          `<option value="${esc(it.uuid)}" ${it.uuid === row.item_uuid ? 'selected' : ''}>${esc(it.name)} (${esc(it.unit || '-')})</option>`
+                      )
+                      .join('')}
+                  </select>
                 </div>
-                <div class="pwa-field">
-                  <label>Distribusi / Exp</label>
-                  <input type="text" class="m-dist" data-idx="${idx}" value="${esc(row.distribution)}" placeholder="Opsional">
-                </div>
-              </div>
 
-              <div class="pwa-field" style="margin-bottom: 0;">
-                <label>Jumlah *</label>
-                <input type="number" class="num-right m-qty" data-idx="${idx}" min="0.01" step="any" value="${esc(row.qty)}" placeholder="0" inputmode="decimal">
-              </div>
-
-              ${
-                isRaw
-                  ? `
-                <button type="button" class="pwa-collapse-btn m-toggle-adv" data-idx="${idx}" style="margin-top:8px;">
-                  ${row.showAdv ? '▼' : '▶'} Opsi Lanjutan (Harga Satuan)
-                </button>
-                <div class="m-adv-box" ${row.showAdv ? '' : 'hidden'}>
-                  <div class="pwa-field" style="margin-bottom:0;">
-                    <label>Harga Satuan (Rp)</label>
-                    <input type="number" class="num-right m-price" data-idx="${idx}" min="0" step="1" value="${esc(priceVal)}" inputmode="numeric">
+                <div class="pwa-field-row">
+                  <div class="pwa-field">
+                    <label for="m-batch-${idx}">No. Batch</label>
+                    <input type="text" id="m-batch-${idx}" class="m-batch" data-idx="${idx}" value="${esc(row.batch_no)}" placeholder="Opsional">
+                  </div>
+                  <div class="pwa-field">
+                    <label for="m-dist-${idx}">${distOrExpLabel}</label>
+                    <input type="text" id="m-dist-${idx}" class="m-dist" data-idx="${idx}" value="${esc(row.distribution)}" placeholder="Opsional">
                   </div>
                 </div>
-              `
-                  : ''
-              }
-            </div>
-          `;
-        })
-        .join('')}
+
+                <div class="pwa-field" style="margin-bottom: 0;">
+                  <label for="m-qty-${idx}">${qtyLabel} <span class="pwa-req" aria-hidden="true">*</span></label>
+                  <input type="number" id="m-qty-${idx}" class="num-right m-qty" data-idx="${idx}" min="0.01" step="any" value="${esc(row.qty)}" placeholder="0" inputmode="decimal">
+                </div>
+
+                ${
+                  isRaw
+                    ? `
+                  <div class="pwa-accordion" style="margin-top: 10px;">
+                    <button type="button" class="pwa-accordion-toggle m-toggle-adv" data-idx="${idx}" aria-expanded="${String(Boolean(row.showAdv))}">
+                      <span>Opsi Lanjutan (Harga Satuan)</span>
+                      ${ICON_CHEVRON}
+                    </button>
+                    <div class="pwa-accordion-body m-adv-box" ${row.showAdv ? '' : 'hidden'}>
+                      <div class="pwa-field" style="margin-bottom: 0;">
+                        <label for="m-price-${idx}">Harga Satuan (Rp)</label>
+                        <input type="number" id="m-price-${idx}" class="num-right m-price" data-idx="${idx}" min="0" step="1" value="${esc(priceVal)}" inputmode="numeric">
+                      </div>
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+
+      <button type="button" class="btn pwa-btn-dashed pwa-btn-block" id="btn-add-row" data-requires-sync-unlocked>
+        + Tambah Barang
+      </button>
     </div>
 
-    <div style="margin: 10px 0 12px;">
-      <button type="button" class="btn btn-secondary" id="btn-add-row" style="width: 100%;" data-requires-sync-unlocked>+ Tambah Barang</button>
-    </div>
-
-    <div class="pwa-sticky-footer">
-      <button type="button" class="btn ${mode === 'IN' ? 'btn-in' : 'btn-out'}" id="btn-save-bulk" style="width: 100%;" data-requires-sync-unlocked>
-        Simpan Semua (${mode === 'IN' ? 'Masuk' : 'Keluar'})
+    <div class="pwa-bulk-footer">
+      <button type="button" class="btn ${mode === 'IN' ? 'btn-in' : 'btn-out'} pwa-btn-block pwa-btn-lg" id="btn-save-bulk" data-requires-sync-unlocked>
+        ${filledCount > 0 ? `Simpan Semua · ${mode === 'IN' ? 'Masuk' : 'Keluar'} (${filledCount})` : `Simpan Semua (${mode === 'IN' ? 'Masuk' : 'Keluar'})`}
       </button>
     </div>
   `;
@@ -151,7 +180,7 @@ export async function renderBulkView(container, { state }) {
       const idx = Number(sel.dataset.idx);
       state.bulkRows[idx].item_uuid = sel.value;
       const it = itemMap.get(sel.value);
-      state.bulkRows[idx].unit_price = it ? String(it.latest_price ?? 0) : '';
+      state.bulkRows[idx].unit_price = it && it.type === 'RAW_MATERIAL' ? String(it.latest_price ?? 0) : '';
       renderBulkView(container, { state });
     });
   });
@@ -171,6 +200,7 @@ export async function renderBulkView(container, { state }) {
   container.querySelectorAll('.m-qty').forEach((inp) => {
     inp.addEventListener('input', () => {
       state.bulkRows[Number(inp.dataset.idx)].qty = inp.value;
+      updateSaveLabel();
     });
   });
 
@@ -201,6 +231,11 @@ export async function renderBulkView(container, { state }) {
   });
 
   container.querySelector('#btn-save-bulk').addEventListener('click', async () => {
+    if (window.__pwaSyncLocked) {
+      showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
+      return;
+    }
+
     const desc = (state.bulkDesc || '').trim();
     if (!desc) {
       showToast('Keterangan umum wajib diisi');
@@ -209,16 +244,21 @@ export async function renderBulkView(container, { state }) {
 
     const validRows = state.bulkRows
       .filter((r) => r.item_uuid && Number(r.qty) > 0)
-      .map((r) => ({
-        item_uuid: r.item_uuid,
-        date: state.bulkDate || todayDateStr(),
-        description: desc,
-        batch_no: r.batch_no,
-        distribution: r.distribution,
-        in_qty: mode === 'IN' ? Number(r.qty) : 0,
-        out_qty: mode === 'OUT' ? Number(r.qty) : 0,
-        unit_price: r.unit_price !== '' ? Number(r.unit_price) : undefined,
-      }));
+      .map((r) => {
+        const it = itemMap.get(r.item_uuid);
+        const isRaw = it?.type === 'RAW_MATERIAL';
+        return {
+          item_uuid: r.item_uuid,
+          date: state.bulkDate || todayDateStr(),
+          description: desc,
+          batch_no: r.batch_no,
+          distribution: isRaw ? '' : r.distribution,
+          exp: isRaw ? r.distribution : '',
+          in_qty: mode === 'IN' ? Number(r.qty) : 0,
+          out_qty: mode === 'OUT' ? Number(r.qty) : 0,
+          unit_price: isRaw && r.unit_price !== '' ? Number(r.unit_price) : isRaw ? undefined : 0,
+        };
+      });
 
     if (validRows.length === 0) {
       showToast('Pilih minimal 1 barang dengan jumlah > 0');

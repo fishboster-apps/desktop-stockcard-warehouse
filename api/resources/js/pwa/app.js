@@ -122,6 +122,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  const btnTopbarSync = document.getElementById('btn-topbar-sync');
+  if (btnTopbarSync) {
+    btnTopbarSync.addEventListener('click', async () => {
+      const ok = await syncNow();
+      if (ok) await renderCurrentView();
+    });
+  }
+
   const navItems = document.querySelectorAll('.pwa-nav-item');
   navItems.forEach((btn) => {
     btn.addEventListener('click', async () => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockcard-pwa-v1';
+const CACHE_NAME = 'stockcard-pwa-v2';
 const APP_SHELL_URLS = [
   '/app',
   '/manifest.webmanifest',
@@ -37,9 +37,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static build assets, icons, manifest, and /app shell
+  // Network-first for /app shell so deploys always serve fresh asset hashes
+  if (url.pathname === '/app') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Cache-first for immutable hashed build assets, icons, and manifest
   if (
-    url.pathname === '/app' ||
     url.pathname.startsWith('/build/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/manifest.webmanifest'

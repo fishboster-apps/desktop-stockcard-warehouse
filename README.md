@@ -1,6 +1,6 @@
 # StockCard — Aplikasi Kartu Stok (Offline-First & Multi-Warehouse Sync)
 
-Aplikasi kartu stok barang berbasis desktop (**Python + SQLite**) yang berjalan secara **offline-first** sebagai mode utama, serta mendukung sinkronisasi **multi-warehouse** opsional melalui **Laravel API** dengan autentikasi bergaya *Mumble Client* (`address`, `address_key`, `warehouse`, `warehouse_key`, `username`, `password`).
+Aplikasi kartu stok barang berbasis desktop (**Python + SQLite**) yang berjalan secara **offline-first** sebagai mode utama, serta mendukung sinkronisasi **multi-warehouse** opsional melalui **Laravel API** dan pendamping **PWA Mobile** (autentikasi *QR Pairing* sekali pakai dari Desktop).
 
 ---
 
@@ -9,8 +9,8 @@ Aplikasi kartu stok barang berbasis desktop (**Python + SQLite**) yang berjalan 
 ```text
 stockCard/
 ├── desktop/   # Aplikasi desktop Python (.exe), SQLite lokal, dan unit tests
-├── api/       # Backend Laravel API (Sanctum, multi-warehouse sync, feature tests)
-└── docs/      # PRD, arsitektur, dan todolist pengembangan per fase
+├── api/       # Backend Laravel API (Sanctum, sync multi-warehouse, PWA Mobile, feature tests)
+└── docs/      # PRD, panduan desain (DESIGN-DESKTOP & DESIGN-MOBILE), dan todolist pengembangan
 ```
 
 ---
@@ -41,29 +41,53 @@ stockCard/
 
 ---
 
-## Menjalankan Backend API (`api/`)
+## Menjalankan Backend API & PWA (`api/`)
 
-1. Masuk ke folder `api/` dan install dependensi Composer:
+1. Masuk ke folder `api/` dan install dependensi:
    ```powershell
    cd api
    composer install
+   npm install
    ```
 2. Salin `.env.example` ke `.env`, atur koneksi database (MySQL / SQLite), lalu generate key:
    ```powershell
    php artisan key:generate
    ```
-3. Atur hash `STOCKCARD_ADDRESS_KEY_HASH` di `.env` (dapat dibuat via `php artisan tinker --execute="echo Hash::make('your-key');"`).
-4. Jalankan migrasi dan feature tests:
+3. Atur konfigurasi keamanan di `.env`:
+   - `STOCKCARD_ADDRESS_KEY_HASH`: hash bcrypt dari `X-Address-Key` (`php artisan tinker --execute="echo Hash::make('your-key');"`).
+   - `STOCKCARD_ALLOW_AUTO_CREATE_WAREHOUSE=false` (direkomendasikan untuk produksi agar pembuatan gudang hanya melalui CLI).
+4. Build aset PWA (vanilla CSS/JS via Vite, tanpa CDN eksternal):
+   ```powershell
+   npm run build
+   ```
+5. Jalankan migrasi dan feature tests:
    ```powershell
    php artisan migrate
    php artisan test
    ```
 
+### Perintah Artisan Darurat / Admin
+```powershell
+php artisan stockcard:create-warehouse {code} {name?} --key=...
+php artisan stockcard:reset-password {warehouse} {username} --password=... --revoke-tokens
+php artisan stockcard:revoke-tokens {warehouse} {username?}
+```
+
+### Catatan Deploy Hostinger (`storage/app`)
+Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git agar dapat di-*symlink* secara aman di shared hosting Hostinger tanpa mengganggu status repositori.
+
 ---
 
-## Dokumentasi Pengembangan
-- [UI Rule Desktop](docs/UI-RULE-DESKTOP.md)
-- [UI Rule Mobile (PWA)](docs/UI-RULE-MOBILE.md)
+## Highlights PWA Mobile (v4)
+- **Offline-first** dengan IndexedDB + *manual sync* (pagination `has_more`, `network-first` app shell di Service Worker).
+- **Tanpa Arsip / Trash (`Arsip / Pulihkan`)** dan **tanpa form login** di web (akses hanya via QR sekali pakai dari Desktop).
+- **Tipografi adaptif:** `15px / 13px / 10px` pada Android/default, dan otomatis `16px` pada `<input>/<select>/<textarea>` di iOS WebKit untuk mencegah auto-zoom.
+
+---
+
+## Dokumentasi
+- [Desain Desktop](docs/DESIGN-DESKTOP.md)
+- [Desain Mobile (PWA)](docs/DESIGN-MOBILE.md)
 - [PRD v2 (Online-Offline First)](docs/PRD-v2.md)
 - [Phase 2.1 — Skema Lokal & Profil Koneksi](docs/TODOLIST-2/TODOLIST-PHASE-2-1.md)
 - [Phase 2.2 — Backend Laravel API](docs/TODOLIST-2/TODOLIST-PHASE-2-2.md)

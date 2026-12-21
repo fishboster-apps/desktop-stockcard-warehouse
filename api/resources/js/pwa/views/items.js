@@ -9,22 +9,52 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+const ICON_CLOSE = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18"></path>
+    <path d="m6 6 12 12"></path>
+  </svg>
+`;
+
+const ICON_SEARCH = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="8"></circle>
+    <path d="m21 21-4.3-4.3"></path>
+  </svg>
+`;
+
+const ICON_CHEVRON = `
+  <svg class="pwa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6"></path>
+  </svg>
+`;
+
 export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED_GOODS', onSaved = null } = {}) {
   const existingSheet = document.getElementById('pwa-sheet-overlay');
   if (existingSheet) existingSheet.remove();
 
   const isEdit = Boolean(existingItem);
   const currentType = existingItem?.type || defaultType;
+  const hasAdvData =
+    isEdit &&
+    Boolean(
+      (existingItem.category && String(existingItem.category).trim()) ||
+        (currentType === 'RAW_MATERIAL' && Number(existingItem.latest_price || 0) > 0) ||
+        (existingItem.notes && String(existingItem.notes).trim())
+    );
 
   const overlay = document.createElement('div');
   overlay.id = 'pwa-sheet-overlay';
   overlay.className = 'pwa-sheet-overlay';
   overlay.innerHTML = `
-    <div class="pwa-sheet" role="dialog" aria-modal="true">
-      <div class="pwa-sheet-header">
-        <h2 class="pwa-sheet-title">${isEdit ? 'Ubah Barang' : 'Tambah Barang'}</h2>
-        <button type="button" class="btn btn-secondary btn-sm" id="sheet-close">Tutup</button>
-      </div>
+    <section class="pwa-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="pwa-sheet-handle" aria-hidden="true"><span></span></div>
+      <header class="pwa-sheet-header">
+        <h2 class="pwa-sheet-title" id="sheet-title">${isEdit ? 'Ubah Barang' : 'Tambah Barang'}</h2>
+        <button type="button" class="pwa-icon-btn pwa-sheet-close" id="sheet-close" aria-label="Tutup form">
+          ${ICON_CLOSE}
+        </button>
+      </header>
       <form id="item-form" class="pwa-sheet-body">
         <div class="pwa-field">
           <label for="f-type">Tipe Barang</label>
@@ -38,7 +68,7 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
           <input type="text" id="f-code" value="${esc(existingItem?.code)}" placeholder="Opsional">
         </div>
         <div class="pwa-field">
-          <label for="f-name">Nama Barang *</label>
+          <label for="f-name">Nama Barang <span class="pwa-req" aria-hidden="true">*</span></label>
           <input type="text" id="f-name" required value="${esc(existingItem?.name)}" placeholder="Nama barang">
         </div>
         <div class="pwa-field">
@@ -46,32 +76,36 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
           <input type="text" id="f-unit" value="${esc(existingItem?.unit)}" placeholder="pcs, kg, dus, dll">
         </div>
 
-        <button type="button" class="pwa-collapse-btn" id="btn-toggle-adv" aria-expanded="false">
-          ▶ Opsi Lanjutan
-        </button>
-        <div id="adv-section" hidden>
-          <div class="pwa-field">
-            <label for="f-category">Kategori</label>
-            <input type="text" id="f-category" value="${esc(existingItem?.category)}" placeholder="Opsional">
+        <div class="pwa-accordion">
+          <button type="button" class="pwa-accordion-toggle" id="btn-toggle-adv" aria-expanded="${String(hasAdvData)}">
+            <span>Opsi Lanjutan</span>
+            ${ICON_CHEVRON}
+          </button>
+          <div class="pwa-accordion-body" id="adv-section" ${hasAdvData ? '' : 'hidden'}>
+            <div class="pwa-field">
+              <label for="f-category">Kategori</label>
+              <input type="text" id="f-category" value="${esc(existingItem?.category)}" placeholder="Opsional">
+            </div>
+            <div class="pwa-field" id="wrap-latest-price" ${currentType === 'RAW_MATERIAL' ? '' : 'hidden'}>
+              <label for="f-latest-price">Harga Acuan Terakhir (Rp)</label>
+              <input type="number" id="f-latest-price" class="num-right" min="0" step="1" value="${esc(existingItem?.latest_price ?? 0)}" inputmode="numeric">
+            </div>
+            <div class="pwa-field" style="margin-bottom: 0;">
+              <label for="f-notes">Catatan</label>
+              <textarea id="f-notes" rows="2" placeholder="Catatan tambahan">${esc(existingItem?.notes)}</textarea>
+            </div>
           </div>
-          <div class="pwa-field" id="wrap-latest-price" ${currentType === 'RAW_MATERIAL' ? '' : 'hidden'}>
-            <label for="f-latest-price">Harga Acuan Terakhir (Rp)</label>
-            <input type="number" id="f-latest-price" class="num-right" min="0" step="1" value="${esc(existingItem?.latest_price ?? 0)}" inputmode="numeric">
-          </div>
-          <div class="pwa-field">
-            <label for="f-notes">Catatan</label>
-            <textarea id="f-notes" placeholder="Catatan tambahan">${esc(existingItem?.notes)}</textarea>
-          </div>
-        </div>
-
-        <div class="pwa-sheet-footer">
-          <button type="submit" class="btn btn-primary" style="width: 100%;" data-requires-sync-unlocked>Simpan</button>
         </div>
       </form>
-    </div>
+      <footer class="pwa-sheet-footer">
+        <button type="submit" form="item-form" class="btn btn-primary pwa-btn-block pwa-btn-lg" data-requires-sync-unlocked>Simpan</button>
+      </footer>
+    </section>
   `;
 
   document.body.appendChild(overlay);
+  const submitBtn = overlay.querySelector('[data-requires-sync-unlocked]');
+  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked);
 
   const close = () => overlay.remove();
   overlay.querySelector('#sheet-close').addEventListener('click', close);
@@ -91,22 +125,26 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
     const open = advSection.hidden;
     advSection.hidden = !open;
     btnAdv.setAttribute('aria-expanded', String(open));
-    btnAdv.textContent = open ? '▼ Opsi Lanjutan' : '▶ Opsi Lanjutan';
   });
 
   overlay.querySelector('#item-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (window.__pwaSyncLocked) {
+      showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
+      return;
+    }
     const name = overlay.querySelector('#f-name').value.trim();
     if (!name) return;
 
+    const itemType = typeSelect.value;
     await saveItem(
       {
-        type: typeSelect.value,
+        type: itemType,
         code: overlay.querySelector('#f-code').value,
         name,
         unit: overlay.querySelector('#f-unit').value,
         category: overlay.querySelector('#f-category').value,
-        latest_price: overlay.querySelector('#f-latest-price').value,
+        latest_price: itemType === 'RAW_MATERIAL' ? overlay.querySelector('#f-latest-price').value : 0,
         notes: overlay.querySelector('#f-notes').value,
       },
       existingItem?.uuid || null
@@ -119,60 +157,121 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
   });
 }
 
+let searchDebounceTimer = null;
+
 export async function renderItemsView(container, { state, onOpenDetail }) {
   const activeType = state.itemType || 'FINISHED_GOODS';
   const search = state.itemSearch || '';
   const category = state.itemCategory || '';
 
-  const [items, categories] = await Promise.all([
-    getActiveItemsWithBalance({ type: activeType, search, category }),
+  const [allTypeItems, categories] = await Promise.all([
+    getActiveItemsWithBalance({ type: activeType }),
     getCategories(activeType),
   ]);
 
   container.innerHTML = `
-    <div class="pwa-segmented" role="tablist">
-      <button type="button" class="pwa-seg-btn ${activeType === 'FINISHED_GOODS' ? 'is-active' : ''}" data-type="FINISHED_GOODS">Produk Jadi</button>
-      <button type="button" class="pwa-seg-btn ${activeType === 'RAW_MATERIAL' ? 'is-active' : ''}" data-type="RAW_MATERIAL">Bahan Baku</button>
+    <div class="pwa-segmented" role="tablist" aria-label="Tipe barang">
+      <button type="button" role="tab" aria-selected="${String(activeType === 'FINISHED_GOODS')}" class="pwa-seg-btn ${activeType === 'FINISHED_GOODS' ? 'is-active' : ''}" data-type="FINISHED_GOODS">Produk Jadi</button>
+      <button type="button" role="tab" aria-selected="${String(activeType === 'RAW_MATERIAL')}" class="pwa-seg-btn ${activeType === 'RAW_MATERIAL' ? 'is-active' : ''}" data-type="RAW_MATERIAL">Bahan Baku</button>
     </div>
 
     <div class="pwa-toolbar">
-      <input type="search" id="item-search" value="${esc(search)}" placeholder="Cari kode atau nama barang...">
+      <div class="pwa-search-wrap">
+        <span class="pwa-search-icon">${ICON_SEARCH}</span>
+        <input type="search" id="item-search" aria-label="Cari kode atau nama barang" value="${esc(search)}" placeholder="Cari kode atau nama barang...">
+        <button type="button" class="pwa-search-clear" id="btn-clear-search" aria-label="Bersihkan pencarian" ${search ? '' : 'hidden'}>
+          ${ICON_CLOSE}
+        </button>
+      </div>
       <div class="pwa-toolbar-row">
         <select id="item-category" aria-label="Filter Kategori">
           <option value="">Semua Kategori</option>
           ${categories.map((c) => `<option value="${esc(c)}" ${c === category ? 'selected' : ''}>${esc(c)}</option>`).join('')}
         </select>
-        <button type="button" class="btn btn-primary" id="btn-add-item" data-requires-sync-unlocked>+ Tambah Item</button>
+        <button type="button" class="btn btn-primary pwa-btn-nowrap" id="btn-add-item" data-requires-sync-unlocked>+ Tambah</button>
       </div>
-      <div class="pwa-submeta">
-        <span>Total: ${items.length} item</span>
-      </div>
+      <div class="pwa-submeta" id="item-count-meta"></div>
     </div>
 
-    <div class="pwa-list" id="item-list">
-      ${
-        items.length === 0
-          ? `<div class="pwa-empty">Belum ada barang pada daftar ini.</div>`
-          : items
-              .map((it) => {
-                const isNeg = it.balance < 0;
-                const meta = [it.code || '-', it.category].filter(Boolean).join(' · ');
-                return `
-                  <button type="button" class="pwa-row" data-uuid="${esc(it.uuid)}">
-                    <div class="pwa-row-main">
-                      <span class="pwa-row-title">${esc(it.name)}</span>
-                      <span class="pwa-row-value ${isNeg ? 'is-negative' : ''}">
-                        ${formatNumberId(it.balance)} ${esc(it.unit || '')}
-                      </span>
-                    </div>
-                    <div class="pwa-row-sub">${esc(meta)}</div>
-                  </button>
-                `;
-              })
-              .join('')
-      }
-    </div>
+    <div class="pwa-list" id="item-list"></div>
   `;
+
+  const listEl = container.querySelector('#item-list');
+  const metaEl = container.querySelector('#item-count-meta');
+  const searchInput = container.querySelector('#item-search');
+  const clearBtn = container.querySelector('#btn-clear-search');
+  const catSelect = container.querySelector('#item-category');
+
+  const renderItemList = () => {
+    const q = (state.itemSearch || '').trim().toLowerCase();
+    const cat = state.itemCategory || '';
+    const isFiltered = Boolean(q || cat);
+
+    const filtered = allTypeItems.filter((it) => {
+      if (cat && (it.category || '') !== cat) return false;
+      if (q) {
+        const hay = `${it.code || ''} ${it.name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (metaEl) {
+      metaEl.textContent = isFiltered
+        ? `${filtered.length} dari ${allTypeItems.length} item`
+        : `Total: ${allTypeItems.length} item`;
+    }
+
+    if (clearBtn) {
+      clearBtn.hidden = !searchInput.value;
+    }
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = isFiltered
+        ? `
+          <div class="pwa-empty">
+            <div>Tidak ada barang yang cocok dengan filter ini.</div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-filter" style="margin-top: 10px;">Reset Filter</button>
+          </div>
+        `
+        : `<div class="pwa-empty">Belum ada barang pada daftar ini.</div>`;
+
+      listEl.querySelector('#btn-reset-filter')?.addEventListener('click', () => {
+        state.itemSearch = '';
+        state.itemCategory = '';
+        searchInput.value = '';
+        catSelect.value = '';
+        renderItemList();
+        searchInput.focus();
+      });
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((it) => {
+        const isZeroOrNeg = it.balance <= 0;
+        const meta = [it.code || '-', it.category].filter(Boolean).join(' · ');
+        const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
+        return `
+          <button type="button" class="pwa-row pwa-item-card" data-uuid="${esc(it.uuid)}">
+            <div class="pwa-item-info">
+              <div class="pwa-item-name">${esc(it.name)}</div>
+              <div class="pwa-row-sub pwa-truncate">${esc(meta)}</div>
+            </div>
+            <div class="pwa-item-bal ${isZeroOrNeg ? 'is-negative' : ''}">
+              ${formatNumberId(it.balance)}${unitHtml}
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+
+    listEl.querySelectorAll('.pwa-row').forEach((row) => {
+      row.addEventListener('click', () => onOpenDetail(row.dataset.uuid));
+    });
+  };
+
+  renderItemList();
 
   container.querySelectorAll('.pwa-seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -182,16 +281,25 @@ export async function renderItemsView(container, { state, onOpenDetail }) {
     });
   });
 
-  const searchInput = container.querySelector('#item-search');
   searchInput.addEventListener('input', () => {
     state.itemSearch = searchInput.value;
-    renderItemsView(container, { state, onOpenDetail });
+    if (clearBtn) clearBtn.hidden = !searchInput.value;
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(renderItemList, 120);
   });
 
-  const catSelect = container.querySelector('#item-category');
+  clearBtn.addEventListener('click', () => {
+    state.itemSearch = '';
+    searchInput.value = '';
+    clearBtn.hidden = true;
+    clearTimeout(searchDebounceTimer);
+    renderItemList();
+    searchInput.focus();
+  });
+
   catSelect.addEventListener('change', () => {
     state.itemCategory = catSelect.value;
-    renderItemsView(container, { state, onOpenDetail });
+    renderItemList();
   });
 
   container.querySelector('#btn-add-item').addEventListener('click', () => {
@@ -199,10 +307,6 @@ export async function renderItemsView(container, { state, onOpenDetail }) {
       defaultType: activeType,
       onSaved: () => renderItemsView(container, { state, onOpenDetail }),
     });
-  });
-
-  container.querySelectorAll('#item-list .pwa-row').forEach((row) => {
-    row.addEventListener('click', () => onOpenDetail(row.dataset.uuid));
   });
 
   await updateConnectionAndGate();

@@ -22,37 +22,65 @@ function todayDateStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const ICON_CLOSE = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18"></path>
+    <path d="m6 6 12 12"></path>
+  </svg>
+`;
+
+const ICON_CHEVRON = `
+  <svg class="pwa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6"></path>
+  </svg>
+`;
+
 export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, onSaved = null }) {
   const existingSheet = document.getElementById('pwa-sheet-overlay');
   if (existingSheet) existingSheet.remove();
 
   const isEdit = Boolean(existingTrans);
+  const isRaw = item.type === 'RAW_MATERIAL';
   const isIn = isEdit ? Number(existingTrans.in_qty) > 0 : mode === 'IN';
   const qtyVal = isEdit ? (isIn ? existingTrans.in_qty : existingTrans.out_qty) : '';
   const defaultPrice = isEdit ? existingTrans.unit_price : item.latest_price ?? 0;
+  const distOrExpLabel = isRaw ? 'Expired (Exp)' : 'Distribusi';
+  const distOrExpVal = isRaw
+    ? existingTrans?.exp || existingTrans?.distribution || ''
+    : existingTrans?.distribution || existingTrans?.exp || '';
+  const expandPrice = isEdit && isRaw && Number(existingTrans?.unit_price || 0) > 0;
 
   const overlay = document.createElement('div');
   overlay.id = 'pwa-sheet-overlay';
   overlay.className = 'pwa-sheet-overlay';
   overlay.innerHTML = `
-    <div class="pwa-sheet" role="dialog" aria-modal="true">
-      <div class="pwa-sheet-header">
-        <h2 class="pwa-sheet-title">${isEdit ? 'Ubah Transaksi' : isIn ? 'Transaksi Masuk' : 'Transaksi Keluar'}</h2>
-        <button type="button" class="btn btn-secondary btn-sm" id="sheet-close">Tutup</button>
-      </div>
+    <section class="pwa-sheet" role="dialog" aria-modal="true" aria-labelledby="trans-sheet-title">
+      <div class="pwa-sheet-handle" aria-hidden="true"><span></span></div>
+      <header class="pwa-sheet-header pwa-sheet-header-top">
+        <div class="pwa-sheet-head-meta">
+          <div class="pwa-sheet-title-row">
+            <h2 class="pwa-sheet-title" id="trans-sheet-title">${isEdit ? 'Ubah Transaksi' : isIn ? 'Transaksi Masuk' : 'Transaksi Keluar'}</h2>
+            <span class="pwa-pill ${isIn ? 'is-in' : 'is-out'}">${isIn ? '+ Masuk' : '- Keluar'}</span>
+          </div>
+          <div class="pwa-row-sub pwa-truncate pwa-tabular">${esc(item.name)} · Sisa saat ini: ${formatNumberId(item.balance)} ${esc(item.unit || '')}</div>
+        </div>
+        <button type="button" class="pwa-icon-btn pwa-sheet-close" id="sheet-close" aria-label="Tutup form transaksi">
+          ${ICON_CLOSE}
+        </button>
+      </header>
       <form id="trans-form" class="pwa-sheet-body">
         <div class="pwa-field">
-          <label for="t-date">Tanggal *</label>
-          <input type="date" id="t-date" required value="${esc(existingTrans?.date || todayDateStr())}">
+          <label for="t-date">Tanggal <span class="pwa-req" aria-hidden="true">*</span></label>
+          <input type="date" id="t-date" required value="${esc(existingTrans?.date || todayDateStr())}" class="pwa-tabular">
         </div>
         <div class="pwa-field">
-          <label for="t-desc">Keterangan *</label>
+          <label for="t-desc">Keterangan <span class="pwa-req" aria-hidden="true">*</span></label>
           <input type="text" id="t-desc" required value="${esc(existingTrans?.description)}" placeholder="Misal: Pembelian / Produksi / Opname">
         </div>
         <div class="pwa-field-row">
           <div class="pwa-field">
-            <label for="t-dist">Distribusi / Exp</label>
-            <input type="text" id="t-dist" value="${esc(existingTrans?.distribution || existingTrans?.exp)}" placeholder="Opsional">
+            <label for="t-dist">${distOrExpLabel}</label>
+            <input type="text" id="t-dist" value="${esc(distOrExpVal)}" placeholder="Opsional">
           </div>
           <div class="pwa-field">
             <label for="t-batch">No. Batch</label>
@@ -60,8 +88,8 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
           </div>
         </div>
         <div class="pwa-field">
-          <label for="t-qty">Jumlah (${esc(item.unit || 'unit')}) *</label>
-          <input type="number" id="t-qty" class="num-right" required min="0.01" step="any" value="${esc(qtyVal)}" inputmode="decimal">
+          <label for="t-qty">Jumlah (${esc(item.unit || 'unit')}) <span class="pwa-req" aria-hidden="true">*</span></label>
+          <input type="number" id="t-qty" class="num-right pwa-qty-input ${isIn ? 'is-in' : 'is-out'}" required min="0.01" step="any" value="${esc(qtyVal)}" placeholder="0" inputmode="decimal">
         </div>
         <div class="pwa-field">
           <label for="t-notes">Catatan</label>
@@ -69,31 +97,35 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
         </div>
 
         ${
-          item.type === 'RAW_MATERIAL'
+          isRaw
             ? `
-          <button type="button" class="pwa-collapse-btn" id="btn-toggle-adv" aria-expanded="false">
-            ▶ Opsi Lanjutan (Harga Satuan)
-          </button>
-          <div id="adv-section" hidden>
-            <div class="pwa-field">
-              <label for="t-price">Harga Satuan (Rp)</label>
-              <input type="number" id="t-price" class="num-right" min="0" step="1" value="${esc(defaultPrice)}" inputmode="numeric">
+          <div class="pwa-accordion">
+            <button type="button" class="pwa-accordion-toggle" id="btn-toggle-adv" aria-expanded="${String(expandPrice)}">
+              <span>Opsi Lanjutan (Harga Satuan)</span>
+              ${ICON_CHEVRON}
+            </button>
+            <div class="pwa-accordion-body" id="adv-section" ${expandPrice ? '' : 'hidden'}>
+              <div class="pwa-field" style="margin-bottom: 0;">
+                <label for="t-price">Harga Satuan (Rp)</label>
+                <input type="number" id="t-price" class="num-right" min="0" step="1" value="${esc(defaultPrice)}" inputmode="numeric">
+              </div>
             </div>
           </div>
         `
             : ''
         }
-
-        <div class="pwa-sheet-footer">
-          <button type="submit" class="btn ${isIn ? 'btn-in' : 'btn-out'}" style="width: 100%;" data-requires-sync-unlocked>
-            Simpan
-          </button>
-        </div>
       </form>
-    </div>
+      <footer class="pwa-sheet-footer">
+        <button type="submit" form="trans-form" class="btn ${isIn ? 'btn-in' : 'btn-out'} pwa-btn-block pwa-btn-lg" data-requires-sync-unlocked>
+          Simpan
+        </button>
+      </footer>
+    </section>
   `;
 
   document.body.appendChild(overlay);
+  const submitBtn = overlay.querySelector('[data-requires-sync-unlocked]');
+  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked);
 
   const close = () => overlay.remove();
   overlay.querySelector('#sheet-close').addEventListener('click', close);
@@ -108,24 +140,29 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
       const open = advSection.hidden;
       advSection.hidden = !open;
       btnAdv.setAttribute('aria-expanded', String(open));
-      btnAdv.textContent = open ? '▼ Opsi Lanjutan (Harga Satuan)' : '▶ Opsi Lanjutan (Harga Satuan)';
     });
   }
 
   overlay.querySelector('#trans-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (window.__pwaSyncLocked) {
+      showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
+      return;
+    }
     const qty = Number(overlay.querySelector('#t-qty').value) || 0;
     if (qty <= 0) return;
 
     const priceEl = overlay.querySelector('#t-price');
-    const unitPrice = priceEl ? Number(priceEl.value) || 0 : Number(defaultPrice) || 0;
+    const unitPrice = isRaw ? (priceEl ? Number(priceEl.value) || 0 : Number(defaultPrice) || 0) : 0;
+    const distExpVal = overlay.querySelector('#t-dist').value;
 
     await saveTransaction(
       {
         item_uuid: item.uuid,
         date: overlay.querySelector('#t-date').value,
         description: overlay.querySelector('#t-desc').value,
-        distribution: overlay.querySelector('#t-dist').value,
+        distribution: isRaw ? '' : distExpVal,
+        exp: isRaw ? distExpVal : '',
         batch_no: overlay.querySelector('#t-batch').value,
         notes: overlay.querySelector('#t-notes').value,
         in_qty: isIn ? qty : 0,
@@ -142,6 +179,19 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
   });
 }
 
+const ICON_BACK = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m12 19-7-7 7-7"></path>
+    <path d="M19 12H5"></path>
+  </svg>
+`;
+
+const ICON_CHECK = `
+  <svg class="pwa-chip-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M20 6 9 17l-5-5"></path>
+  </svg>
+`;
+
 export async function renderDetailView(container, { itemUuid, state, onBack }) {
   const item = await getItemByUuid(itemUuid);
   if (!item) {
@@ -149,10 +199,17 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     return;
   }
 
+  if (state.detailLastItemUuid !== itemUuid) {
+    state.detailLastItemUuid = itemUuid;
+    state.detailSelectMode = false;
+    state.detailSelectedUuids = new Set();
+  }
+
+  const isRaw = item.type === 'RAW_MATERIAL';
   const filterIn = state.detailFilterIn !== false;
   const filterOut = state.detailFilterOut !== false;
   const showSisa = filterIn && filterOut;
-  const showPrice = Boolean(state.detailShowPrice) && item.type === 'RAW_MATERIAL';
+  const showPrice = Boolean(state.detailShowPrice) && isRaw;
   const selectMode = Boolean(state.detailSelectMode);
   const selectedUuids = state.detailSelectedUuids || new Set();
 
@@ -164,47 +221,67 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     })
     .reverse();
 
-  const isNeg = item.balance < 0;
-  const metaParts = [item.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi', item.code, item.category].filter(Boolean);
+  const isZeroOrNeg = item.balance <= 0;
+  const metaParts = [isRaw ? 'Bahan Baku' : 'Produk Jadi', item.code, item.category].filter(Boolean);
+  const unitHtml = item.unit ? ` <span class="pwa-unit">${esc(item.unit)}</span>` : '';
 
   container.innerHTML = `
-    <div class="pwa-detail-header">
-      <div class="pwa-detail-top">
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-back">← Kembali</button>
-        <div class="pwa-detail-actions-sm">
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-item" data-requires-sync-unlocked>Ubah</button>
-          <button type="button" class="btn btn-danger btn-sm" id="btn-del-item" data-requires-sync-unlocked>Hapus</button>
-        </div>
-      </div>
-      <h1 class="pwa-detail-title">${esc(item.name)}</h1>
-      <div class="pwa-row-sub">${esc(metaParts.join(' · '))}</div>
-      <div class="pwa-detail-balance">
-        <span>Sisa Stok:</span>
-        <strong class="${isNeg ? 'is-negative' : ''}">${formatNumberId(item.balance)} ${esc(item.unit || '')}</strong>
-      </div>
-      <div class="pwa-toolbar-row" style="margin-top: 10px;">
-        <button type="button" class="btn btn-in" style="flex:1;" id="btn-rec-in" data-requires-sync-unlocked>+ Masuk</button>
-        <button type="button" class="btn btn-out" style="flex:1;" id="btn-rec-out" data-requires-sync-unlocked>- Keluar</button>
+    <div class="pwa-detail-nav">
+      <button type="button" class="pwa-back-btn" id="btn-back">
+        ${ICON_BACK}
+        <span>Kembali</span>
+      </button>
+      <div class="pwa-detail-actions-sm">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-item" data-requires-sync-unlocked>Ubah</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-del-item" data-requires-sync-unlocked>Hapus</button>
       </div>
     </div>
 
-    <div class="pwa-filter-bar">
-      <label class="pwa-check-chip"><input type="checkbox" id="chk-in" ${filterIn ? 'checked' : ''}> Masuk</label>
-      <label class="pwa-check-chip"><input type="checkbox" id="chk-out" ${filterOut ? 'checked' : ''}> Keluar</label>
-      ${
-        item.type === 'RAW_MATERIAL'
-          ? `<label class="pwa-check-chip"><input type="checkbox" id="chk-price" ${showPrice ? 'checked' : ''}> Harga</label>`
-          : ''
-      }
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-select" style="margin-left:auto;" data-requires-sync-unlocked>
+    <section class="pwa-detail-header" aria-label="Ringkasan barang">
+      <h1 class="pwa-detail-title">${esc(item.name)}</h1>
+      <div class="pwa-row-sub">${esc(metaParts.join(' · '))}</div>
+
+      <div class="pwa-detail-balance-box">
+        <span class="pwa-detail-bal-label">Sisa Stok</span>
+        <strong class="pwa-detail-bal-val ${isZeroOrNeg ? 'is-negative' : ''}">${formatNumberId(item.balance)}${unitHtml}</strong>
+      </div>
+
+      <div class="pwa-detail-cta-grid">
+        <button type="button" class="btn btn-in pwa-detail-cta" id="btn-rec-in" data-requires-sync-unlocked>+ Masuk</button>
+        <button type="button" class="btn btn-out pwa-detail-cta" id="btn-rec-out" data-requires-sync-unlocked>- Keluar</button>
+      </div>
+    </section>
+
+    <section class="pwa-filter-bar" aria-label="Filter riwayat transaksi">
+      <div class="pwa-filter-chips">
+        <button type="button" class="pwa-filter-chip ${filterIn ? 'is-active' : ''}" id="chk-in" aria-pressed="${String(filterIn)}">
+          ${filterIn ? ICON_CHECK : ''}
+          <span>Masuk</span>
+        </button>
+        <button type="button" class="pwa-filter-chip ${filterOut ? 'is-active' : ''}" id="chk-out" aria-pressed="${String(filterOut)}">
+          ${filterOut ? ICON_CHECK : ''}
+          <span>Keluar</span>
+        </button>
+        ${
+          isRaw
+            ? `
+          <button type="button" class="pwa-filter-chip ${showPrice ? 'is-active' : ''}" id="chk-price" aria-pressed="${String(showPrice)}">
+            ${showPrice ? ICON_CHECK : ''}
+            <span>Harga</span>
+          </button>
+        `
+            : ''
+        }
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm pwa-btn-nowrap" id="btn-toggle-select" data-requires-sync-unlocked>
         ${selectMode ? 'Batal Pilih' : 'Pilih'}
       </button>
-    </div>
+    </section>
 
     ${
       selectMode
         ? `
-      <div class="pwa-toolbar-row" style="margin-bottom: 8px;">
+      <div class="pwa-select-bar">
         <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all">Pilih Semua</button>
         <button type="button" class="btn btn-danger btn-sm" id="btn-del-selected" ${selectedUuids.size === 0 ? 'disabled' : ''}>
           Hapus Terpilih (${selectedUuids.size})
@@ -214,7 +291,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
         : ''
     }
 
-    <div class="pwa-list">
+    <section class="pwa-list" aria-label="Riwayat transaksi">
       ${
         filteredTrans.length === 0
           ? `<div class="pwa-empty">Belum ada transaksi untuk barang ini.</div>`
@@ -222,42 +299,49 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
               .map((tr) => {
                 const isIn = Number(tr.in_qty) > 0;
                 const qty = isIn ? tr.in_qty : tr.out_qty;
-                const subInfo = [tr.batch_no ? `Batch: ${tr.batch_no}` : '', tr.distribution || tr.exp || '']
-                  .filter(Boolean)
-                  .join(' · ');
+                const subParts = [];
+                if (tr.batch_no) subParts.push(`Batch: ${tr.batch_no}`);
+                if (isRaw && tr.exp) subParts.push(`Exp: ${tr.exp}`);
+                else if (!isRaw && tr.distribution) subParts.push(`Distribusi: ${tr.distribution}`);
+                else if (isRaw && tr.distribution) subParts.push(`Exp: ${tr.distribution}`);
+                else if (!isRaw && tr.exp) subParts.push(`Distribusi: ${tr.exp}`);
+                const subInfo = subParts.join(' · ');
+                const balNeg = tr.running_balance <= 0;
                 const checked = selectedUuids.has(tr.uuid) ? 'checked' : '';
+
                 return `
-                  <div class="pwa-row pwa-row-static">
-                    <div class="pwa-row-main">
-                      <div style="display:flex; align-items:center; gap:8px;">
-                        ${selectMode ? `<input type="checkbox" class="chk-trans" data-uuid="${esc(tr.uuid)}" ${checked}>` : ''}
+                  <article class="pwa-trans-card">
+                    <div class="pwa-trans-top">
+                      <div class="pwa-trans-left">
+                        ${selectMode ? `<input type="checkbox" class="chk-trans" data-uuid="${esc(tr.uuid)}" aria-label="Pilih transaksi" ${checked}>` : ''}
                         <span class="pwa-badge ${isIn ? 'is-in' : 'is-out'}">${isIn ? 'Masuk' : 'Keluar'} ${formatNumberId(qty)}</span>
-                        <span class="pwa-row-sub">${esc(tr.date)}</span>
+                        <span class="pwa-row-sub pwa-tabular">${esc(tr.date)}</span>
                       </div>
                       ${
                         showSisa
-                          ? `<span class="pwa-row-value ${tr.running_balance < 0 ? 'is-negative' : ''}">Sisa: ${formatNumberId(tr.running_balance)}</span>`
+                          ? `<span class="pwa-row-value ${balNeg ? 'is-negative' : ''}">Sisa: ${formatNumberId(tr.running_balance)}</span>`
                           : ''
                       }
                     </div>
-                    <div class="pwa-row-title" style="margin-top:4px; font-weight:500;">${esc(tr.description)}</div>
+                    <div class="pwa-trans-desc">${esc(tr.description)}</div>
                     ${subInfo ? `<div class="pwa-row-sub">${esc(subInfo)}</div>` : ''}
+                    ${tr.notes ? `<div class="pwa-trans-notes">${esc(tr.notes)}</div>` : ''}
                     ${
                       showPrice
-                        ? `<div class="pwa-row-sub">Harga: ${formatCurrencyId(tr.unit_price)} · Total: ${formatCurrencyId(tr.total_price)}</div>`
+                        ? `<div class="pwa-row-sub pwa-tabular">Harga: ${formatCurrencyId(tr.unit_price)} · Total: ${formatCurrencyId(tr.total_price)}</div>`
                         : ''
                     }
                     ${
                       !selectMode
-                        ? `<div style="margin-top:6px;"><button type="button" class="btn btn-secondary btn-sm btn-edit-trans" data-uuid="${esc(tr.uuid)}" data-requires-sync-unlocked>Ubah</button></div>`
+                        ? `<div class="pwa-trans-foot"><button type="button" class="btn btn-secondary btn-sm btn-edit-trans" data-uuid="${esc(tr.uuid)}" data-requires-sync-unlocked>Ubah</button></div>`
                         : ''
                     }
-                  </div>
+                  </article>
                 `;
               })
               .join('')
       }
-    </div>
+    </section>
   `;
 
   container.querySelector('#btn-back').addEventListener('click', onBack);
@@ -293,29 +377,24 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     });
   });
 
-  const chkIn = container.querySelector('#chk-in');
-  const chkOut = container.querySelector('#chk-out');
-  chkIn.addEventListener('change', () => {
-    if (!chkIn.checked && !chkOut.checked) {
-      chkIn.checked = true;
-      return;
-    }
-    state.detailFilterIn = chkIn.checked;
+  container.querySelector('#chk-in').addEventListener('click', () => {
+    const nextIn = !filterIn;
+    if (!nextIn && !filterOut) return;
+    state.detailFilterIn = nextIn;
     renderDetailView(container, { itemUuid, state, onBack });
   });
-  chkOut.addEventListener('change', () => {
-    if (!chkIn.checked && !chkOut.checked) {
-      chkOut.checked = true;
-      return;
-    }
-    state.detailFilterOut = chkOut.checked;
+
+  container.querySelector('#chk-out').addEventListener('click', () => {
+    const nextOut = !filterOut;
+    if (!filterIn && !nextOut) return;
+    state.detailFilterOut = nextOut;
     renderDetailView(container, { itemUuid, state, onBack });
   });
 
   const chkPrice = container.querySelector('#chk-price');
   if (chkPrice) {
-    chkPrice.addEventListener('change', () => {
-      state.detailShowPrice = chkPrice.checked;
+    chkPrice.addEventListener('click', () => {
+      state.detailShowPrice = !showPrice;
       renderDetailView(container, { itemUuid, state, onBack });
     });
   }

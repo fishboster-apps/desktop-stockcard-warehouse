@@ -26,6 +26,17 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->ip());
         });
 
+        RateLimiter::for('stockcard-auth', function (Request $request) {
+            $warehouse = strtolower(trim((string) $request->input('warehouse', '')));
+            $username = strtolower(trim((string) $request->input('username', '')));
+            $accountKey = $request->ip().'|'.$warehouse.'|'.$username;
+
+            return [
+                Limit::perMinute(10)->by($accountKey),
+                Limit::perMinute(30)->by($request->ip()),
+            ];
+        });
+
         RateLimiter::for('stockcard-sync', function (Request $request) {
             return Limit::perMinute(300)->by($request->user()?->id ?: $request->ip());
         });

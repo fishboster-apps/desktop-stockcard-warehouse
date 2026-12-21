@@ -26,3 +26,4 @@ api/storage/*.key
 
 # Hidden docs
 docs/.hide/
+docs/design-refs/

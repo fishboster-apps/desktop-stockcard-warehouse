@@ -105,8 +105,26 @@ class AuthTest extends TestCase
             ->assertCreated();
     }
 
+    public function test_register_rejects_unknown_warehouse_when_auto_create_disabled(): void
+    {
+        config(['stockcard.allow_auto_create_warehouse' => false]);
+
+        $this->withHeader('X-Address-Key', $this->addressKey)
+            ->postJson('/api/v1/auth/register', [
+                'warehouse' => 'WH-BLOCKED',
+                'warehouse_key' => 'auto-secret',
+                'username' => 'owner',
+                'password' => 'secret123',
+            ])
+            ->assertStatus(403);
+
+        $this->assertDatabaseMissing('warehouses', ['code' => 'WH-BLOCKED']);
+    }
+
     public function test_register_auto_creates_new_warehouse_and_validates_key_for_subsequent_users(): void
     {
+        config(['stockcard.allow_auto_create_warehouse' => true]);
+
         $this->withHeader('X-Address-Key', $this->addressKey)
             ->postJson('/api/v1/auth/register', [
                 'warehouse' => 'WH-AUTO',
@@ -128,5 +146,34 @@ class AuthTest extends TestCase
                 'password' => 'secret123',
             ])
             ->assertStatus(403);
+    }
+
+    public function test_auth_endpoints_are_rate_limited_strictly(): void
+    {
+        Warehouse::create([
+            'code' => 'WH-RL',
+            'warehouse_key' => Hash::make('wh-key-1'),
+            'name' => 'Gudang RL',
+        ]);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->withHeader('X-Address-Key', $this->addressKey)
+                ->postJson('/api/v1/auth/login', [
+                    'warehouse' => 'WH-RL',
+                    'warehouse_key' => 'wh-key-1',
+                    'username' => 'nonexistent',
+                    'password' => 'wrong-pass',
+                ])
+                ->assertStatus(401);
+        }
+
+        $this->withHeader('X-Address-Key', $this->addressKey)
+            ->postJson('/api/v1/auth/login', [
+                'warehouse' => 'WH-RL',
+                'warehouse_key' => 'wh-key-1',
+                'username' => 'nonexistent',
+                'password' => 'wrong-pass',
+            ])
+            ->assertStatus(429);
     }
 }
