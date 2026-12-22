@@ -1,5 +1,8 @@
 # PRD v3: Pelacakan Harga Snapshot, Pengeluaran Bulanan & Penyesuaian Ekspor
 
+> **Versi:** `v3.x` · **Status:** Selesai  
+> **Dukungan Versi Sebelumnya:** Mendukung **v1 – v2** (auto-migrasi SQLite v1/v2 → v3 & kompatibel dengan API v2).
+
 ## 1. Overview
 StockCard v3 adalah pengembangan lanjutan dari aplikasi StockCard v1 (desktop offline SQLite) dan v2 (online-offline sync berbasis Laravel API) yang menambahkan kemampuan **pencatatan harga satuan (`unit_price`) dan perhitungan pengeluaran bulanan** tanpa mengubah kesederhanaan, kecepatan, maupun kebiasaan kerja pengguna harian.
 

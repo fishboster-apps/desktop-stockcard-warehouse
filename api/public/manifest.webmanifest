@@ -1,7 +1,7 @@
 {
   "name": "Kartu Stok",
   "short_name": "Kartu Stok",
-  "description": "Pencatatan & Mutasi Barang",
+  "description": "Pencatatan & Mutasi Barang (v4.0.0)",
   "start_url": "/app",
   "scope": "/app",
   "display": "standalone",

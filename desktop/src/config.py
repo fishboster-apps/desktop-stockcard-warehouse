@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "KartuStok"
+APP_VERSION = "4.0.0"
 DEFAULT_DB_FILENAME = "kartu_stok.db"
 
 

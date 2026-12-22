@@ -1,5 +1,8 @@
 # PRD v4: PWA Mobile Web App, Autentikasi QR Desktop & Mode Offline Terkendali
 
+> **Versi:** `v4.x` (Rilis aktif saat ini: `v4.0.0`) · **Status:** Selesai *(catatan: fitur `Arsip / Pulihkan` di Mobile telah dihapus sesuai `DESIGN-MOBILE.md`)*  
+> **Dukungan Versi Sebelumnya:** Mendukung **v1 – v3** (DB Desktop v1/v2/v3 & sinkronisasi penuh dengan `.exe` v2/v3/v4).
+
 ## 1. Overview
 StockCard v4 memperluas ekosistem StockCard (v1 desktop offline SQLite, v2 Laravel API sync, dan v3 pelacakan harga snapshot & kategori) ke platform **PWA Mobile Web App** yang di-hosting langsung di dalam proyek Laravel (`api/`).
 

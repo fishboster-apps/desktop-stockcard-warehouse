@@ -15,6 +15,21 @@ stockCard/
 
 ---
 
+## Versi & Matriks Kompatibilitas
+
+> **Versi Rilis Aktif:** `v4.0.0` (Desktop `.exe` + Laravel API + PWA Mobile)
+
+| Versi | Fokus Utama | Status | Dukungan Versi Sebelumnya |
+| :--- | :--- | :--- | :--- |
+| **`v1.x`** | Desktop offline-first (Python + SQLite), ekspor Excel A4 & backup | Selesai | — (rilis awal) |
+| **`v2.x`** | Online-offline sync multi-warehouse (Laravel API + *Mumble-style*) | Selesai | **v1** (auto-migrasi SQLite lokal + backup `.db`) |
+| **`v3.x`** | Harga snapshot Bahan Baku, pengeluaran bulanan & kategori opsional | Selesai | **v1 – v2** (auto-migrasi SQLite & kompatibel API v2) |
+| **`v4.x`** | PWA Mobile (QR pairing, strict `15/13/10`, tanpa Arsip, hardening sync/auth) | **Aktif (`v4.0.0`)** | **v1 – v3** (DB Desktop v1–v3 & `.exe` v2–v4) |
+| **`v5.0`** | Conscious Auto-Sync (`Save → Push + Pull`), transaksi/rollback & proteksi `401` | Draft PRD | **v2 – v4** (0 migrasi MySQL, `.exe` v4 tetap 100% aman) |
+| **`v6.0`** | Pelacakan input massal (`bulk_group_uuid`) & hardening skala opsional | Backlog PRD | **v2 – v5** (kolom `NULLABLE` + *preserve* utk `.exe` v4/v5) |
+
+---
+
 ## Menjalankan Aplikasi Desktop (`desktop/`)
 
 1. Masuk ke folder `desktop/` dan aktifkan virtual environment:
@@ -108,3 +123,5 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 - [Phase 4.2 — Desktop Buka Web (QR Pairing & Manajemen Sesi Web)](docs/TODOLIST-4/TODOLIST-PHASE-4-2.md)
 - [Phase 4.3 — Fondasi PWA, IndexedDB, Mesin Sync Manual & Landing Page](docs/TODOLIST-4/TODOLIST-PHASE-4-3.md)
 - [Phase 4.4 — Implementasi Layar Inti & Parity Fitur PWA Mobile](docs/TODOLIST-4/TODOLIST-PHASE-4-4.md)
+- [PRD v5 (Conscious Auto-Sync: Save → Push + Pull)](docs/PRD-v5.md)
+- [PRD v6 (Pelacakan Input Massal `bulk_group_uuid` & Hardening Skala)](docs/PRD-v6.md)

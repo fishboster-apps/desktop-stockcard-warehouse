@@ -13,6 +13,10 @@ function getCsrfToken() {
   return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 }
 
+function getAppVersion() {
+  return document.querySelector('meta[name="app-version"]')?.getAttribute('content') || '4.0.0';
+}
+
 function formatDateTime(iso) {
   if (!iso) return 'Belum pernah';
   return String(iso).slice(0, 16).replace('T', ' ');
@@ -137,6 +141,8 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
           <div class="pwa-row-sub">${isOnline ? 'Tekan Muat Riwayat untuk melihat aktivitas gudang terbaru.' : 'Hubungkan internet untuk melihat riwayat aktivitas server.'}</div>
         </div>
       </section>
+
+      <div class="pwa-version-foot">Kartu Stok &middot; v${esc(getAppVersion())}</div>
     </div>
   `;
 

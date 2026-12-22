@@ -1565,6 +1565,13 @@ textarea:focus {
   color: var(--text-muted);
 }
 
+.pwa-version-foot {
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  padding: 4px 0 2px;
+}
+
 /* Toast */
 .pwa-toast {
   position: fixed;

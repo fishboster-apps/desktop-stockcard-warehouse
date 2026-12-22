@@ -1,5 +1,8 @@
 # PRD v2: StockCard Online-Offline First (MVP)
 
+> **Versi:** `v2.x` · **Status:** Selesai  
+> **Dukungan Versi Sebelumnya:** Mendukung **v1** (auto-migrasi SQLite lokal dengan auto-backup `.db`).
+
 ## 1. Overview
 StockCard v2 adalah pengembangan lanjutan dari aplikasi desktop StockCard yang menambahkan kemampuan **online-offline first** berbasis **Laravel API** untuk kebutuhan *multi-warehouse*.
 
