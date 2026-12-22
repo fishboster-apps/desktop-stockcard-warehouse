@@ -221,7 +221,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     })
     .reverse();
 
-  const isZeroOrNeg = item.balance <= 0;
+  const itemBalClass = item.balance < 0 ? 'is-negative' : item.balance === 0 ? 'is-zero' : '';
   const metaParts = [isRaw ? 'Bahan Baku' : 'Produk Jadi', item.code, item.category].filter(Boolean);
   const unitHtml = item.unit ? ` <span class="pwa-unit">${esc(item.unit)}</span>` : '';
 
@@ -243,7 +243,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
 
       <div class="pwa-detail-balance-box">
         <span class="pwa-detail-bal-label">Sisa Stok</span>
-        <strong class="pwa-detail-bal-val ${isZeroOrNeg ? 'is-negative' : ''}">${formatNumberId(item.balance)}${unitHtml}</strong>
+        <strong class="pwa-detail-bal-val ${itemBalClass}">${formatNumberId(item.balance)}${unitHtml}</strong>
       </div>
 
       <div class="pwa-detail-cta-grid">
@@ -306,7 +306,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                 else if (isRaw && tr.distribution) subParts.push(`Exp: ${tr.distribution}`);
                 else if (!isRaw && tr.exp) subParts.push(`Distribusi: ${tr.exp}`);
                 const subInfo = subParts.join(' · ');
-                const balNeg = tr.running_balance <= 0;
+                const balClass = tr.running_balance < 0 ? 'is-negative' : tr.running_balance === 0 ? 'is-zero' : '';
                 const checked = selectedUuids.has(tr.uuid) ? 'checked' : '';
 
                 return `
@@ -319,7 +319,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                       </div>
                       ${
                         showSisa
-                          ? `<span class="pwa-row-value ${balNeg ? 'is-negative' : ''}">Sisa: ${formatNumberId(tr.running_balance)}</span>`
+                          ? `<span class="pwa-row-value ${balClass}">Sisa: ${formatNumberId(tr.running_balance)}</span>`
                           : ''
                       }
                     </div>

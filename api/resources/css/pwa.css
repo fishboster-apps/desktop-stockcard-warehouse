@@ -29,9 +29,9 @@
   --fs-input: 13px;
 
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-card: 10px;
-  --radius-sheet: 16px;
+  --radius-md: 6px;
+  --radius-card: 8px;
+  --radius-sheet: 12px;
   --touch-min: 44px;
   --nav-height: 60px;
 }
@@ -490,7 +490,7 @@ textarea:focus {
 .pwa-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pwa-card {
@@ -506,7 +506,7 @@ textarea:focus {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-card);
-  padding: 12px;
+  padding: 9px 12px;
   cursor: pointer;
   font-family: var(--font-family);
   transition: border-color 100ms ease-out;
@@ -543,6 +543,10 @@ textarea:focus {
 
 .pwa-row-value.is-negative {
   color: var(--color-out);
+}
+
+.pwa-row-value.is-zero {
+  color: var(--color-warn);
 }
 
 .pwa-row-sub {
@@ -595,6 +599,10 @@ textarea:focus {
   color: var(--color-out);
 }
 
+.pwa-item-bal.is-zero {
+  color: var(--color-warn);
+}
+
 .pwa-unit {
   font-size: var(--fs-md);
   font-weight: 400;
@@ -603,6 +611,11 @@ textarea:focus {
 
 .pwa-item-bal.is-negative .pwa-unit {
   color: var(--color-out);
+  opacity: 0.85;
+}
+
+.pwa-item-bal.is-zero .pwa-unit {
+  color: var(--color-warn);
   opacity: 0.85;
 }
 
@@ -766,23 +779,15 @@ textarea:focus {
 }
 
 .pwa-qty-input {
-  min-height: 48px;
-  font-size: 18px;
+  min-height: 46px;
+  font-size: var(--fs-lg);
   font-weight: 700;
-  border-width: 2px;
-}
-
-.pwa-qty-input.is-in {
-  border-color: var(--color-in);
+  border-width: 1px;
 }
 
 .pwa-qty-input.is-in:focus {
   border-color: var(--color-in);
   outline-color: var(--color-in);
-}
-
-.pwa-qty-input.is-out {
-  border-color: var(--color-out);
 }
 
 .pwa-qty-input.is-out:focus {
@@ -935,8 +940,8 @@ textarea:focus {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-card);
-  padding: 14px;
-  margin-bottom: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
 }
 
 .pwa-detail-top {
@@ -961,11 +966,10 @@ textarea:focus {
 }
 
 .pwa-detail-balance-box {
-  margin-top: 12px;
-  padding: 10px 12px;
-  background-color: var(--bg-page);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  margin-top: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -979,7 +983,7 @@ textarea:focus {
 }
 
 .pwa-detail-bal-val {
-  font-size: 20px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -991,8 +995,17 @@ textarea:focus {
   color: var(--color-out);
 }
 
+.pwa-detail-bal-val.is-zero {
+  color: var(--color-warn);
+}
+
 .pwa-detail-bal-val.is-negative .pwa-unit {
   color: var(--color-out);
+  opacity: 0.85;
+}
+
+.pwa-detail-bal-val.is-zero .pwa-unit {
+  color: var(--color-warn);
   opacity: 0.85;
 }
 
@@ -1061,7 +1074,7 @@ textarea:focus {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-card);
-  padding: 12px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1240,7 +1253,7 @@ textarea:focus {
 }
 
 .pwa-metric-value {
-  font-size: 20px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -1265,7 +1278,7 @@ textarea:focus {
 }
 
 .pwa-expense-value {
-  font-size: 20px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;

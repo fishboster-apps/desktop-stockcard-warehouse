@@ -67,6 +67,7 @@ export async function renderSummaryView(container, { state, onOpenDetail }) {
           ? `<div class="pwa-empty">Semua barang memiliki stok positif.</div>`
           : metrics.lowStockItems
               .map((it) => {
+                const balClass = it.balance < 0 ? 'is-negative' : 'is-zero';
                 const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
                 return `
                   <button type="button" class="pwa-row pwa-item-card" data-uuid="${esc(it.uuid)}">
@@ -75,7 +76,7 @@ export async function renderSummaryView(container, { state, onOpenDetail }) {
                       <div class="pwa-row-sub">${esc(it.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi')}</div>
                     </div>
                     <div class="pwa-summary-right">
-                      <span class="pwa-item-bal is-negative">${formatNumberId(it.balance)}${unitHtml}</span>
+                      <span class="pwa-item-bal ${balClass}">${formatNumberId(it.balance)}${unitHtml}</span>
                       ${ICON_CHEVRON_RIGHT}
                     </div>
                   </button>

@@ -249,7 +249,7 @@ export async function renderItemsView(container, { state, onOpenDetail }) {
 
     listEl.innerHTML = filtered
       .map((it) => {
-        const isZeroOrNeg = it.balance <= 0;
+        const balClass = it.balance < 0 ? 'is-negative' : it.balance === 0 ? 'is-zero' : '';
         const meta = [it.code || '-', it.category].filter(Boolean).join(' · ');
         const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
         return `
@@ -258,7 +258,7 @@ export async function renderItemsView(container, { state, onOpenDetail }) {
               <div class="pwa-item-name">${esc(it.name)}</div>
               <div class="pwa-row-sub pwa-truncate">${esc(meta)}</div>
             </div>
-            <div class="pwa-item-bal ${isZeroOrNeg ? 'is-negative' : ''}">
+            <div class="pwa-item-bal ${balClass}">
               ${formatNumberId(it.balance)}${unitHtml}
             </div>
           </button>
