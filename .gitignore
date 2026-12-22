@@ -9,8 +9,8 @@ __pycache__/
 *.db.*.bak
 *.sqlite
 *.sqlite3
-dist/
-build/
+desktop/dist/
+desktop/build/
 *.spec
 .pytest_cache/
 
