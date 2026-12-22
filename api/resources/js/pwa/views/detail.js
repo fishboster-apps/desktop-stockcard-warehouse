@@ -22,6 +22,11 @@ function todayDateStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function formatDateId(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateStr || '');
+}
+
 const ICON_CLOSE = `
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M18 6 6 18"></path>
@@ -60,7 +65,7 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
         <div class="pwa-sheet-head-meta">
           <div class="pwa-sheet-title-row">
             <h2 class="pwa-sheet-title" id="trans-sheet-title">${isEdit ? 'Ubah Transaksi' : isIn ? 'Transaksi Masuk' : 'Transaksi Keluar'}</h2>
-            <span class="pwa-pill ${isIn ? 'is-in' : 'is-out'}">${isIn ? '+ Masuk' : '- Keluar'}</span>
+            ${isEdit ? `<span class="pwa-pill ${isIn ? 'is-in' : 'is-out'}">${isIn ? '+ Masuk' : '- Keluar'}</span>` : ''}
           </div>
           <div class="pwa-row-sub pwa-truncate pwa-tabular">${esc(item.name)} · Sisa saat ini: ${formatNumberId(item.balance)} ${esc(item.unit || '')}</div>
         </div>
@@ -315,7 +320,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                       <div class="pwa-trans-left">
                         ${selectMode ? `<input type="checkbox" class="chk-trans" data-uuid="${esc(tr.uuid)}" aria-label="Pilih transaksi" ${checked}>` : ''}
                         <span class="pwa-badge ${isIn ? 'is-in' : 'is-out'}">${isIn ? 'Masuk' : 'Keluar'} ${formatNumberId(qty)}</span>
-                        <span class="pwa-row-sub pwa-tabular">${esc(tr.date)}</span>
+                        <span class="pwa-row-sub pwa-tabular">${esc(formatDateId(tr.date))}</span>
                       </div>
                       ${
                         showSisa
@@ -323,19 +328,23 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                           : ''
                       }
                     </div>
-                    <div class="pwa-trans-desc">${esc(tr.description)}</div>
-                    ${subInfo ? `<div class="pwa-row-sub">${esc(subInfo)}</div>` : ''}
-                    ${tr.notes ? `<div class="pwa-trans-notes">${esc(tr.notes)}</div>` : ''}
-                    ${
-                      showPrice
-                        ? `<div class="pwa-row-sub pwa-tabular">Harga: ${formatCurrencyId(tr.unit_price)} · Total: ${formatCurrencyId(tr.total_price)}</div>`
-                        : ''
-                    }
-                    ${
-                      !selectMode
-                        ? `<div class="pwa-trans-foot"><button type="button" class="btn btn-secondary btn-sm btn-edit-trans" data-uuid="${esc(tr.uuid)}" data-requires-sync-unlocked>Ubah</button></div>`
-                        : ''
-                    }
+                    <div class="pwa-trans-body">
+                      <div class="pwa-trans-info">
+                        <div class="pwa-trans-desc">${esc(tr.description)}</div>
+                        ${subInfo ? `<div class="pwa-row-sub">${esc(subInfo)}</div>` : ''}
+                        ${tr.notes ? `<div class="pwa-trans-notes">${esc(tr.notes)}</div>` : ''}
+                        ${
+                          showPrice
+                            ? `<div class="pwa-row-sub pwa-tabular">Harga: ${formatCurrencyId(tr.unit_price)} · Total: ${formatCurrencyId(tr.total_price)}</div>`
+                            : ''
+                        }
+                      </div>
+                      ${
+                        !selectMode
+                          ? `<button type="button" class="btn btn-secondary btn-sm pwa-btn-nowrap btn-edit-trans" data-uuid="${esc(tr.uuid)}" data-requires-sync-unlocked>Ubah</button>`
+                          : ''
+                      }
+                    </div>
                   </article>
                 `;
               })

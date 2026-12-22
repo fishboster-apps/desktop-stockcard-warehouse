@@ -1094,6 +1094,21 @@ textarea:focus {
   min-width: 0;
 }
 
+.pwa-trans-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pwa-trans-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .pwa-trans-desc {
   font-size: var(--fs-md);
   font-weight: 600;
@@ -1105,12 +1120,6 @@ textarea:focus {
   font-size: var(--fs-sm);
   color: var(--text-secondary);
   font-style: italic;
-}
-
-.pwa-trans-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 4px;
 }
 
 .pwa-tabular {
@@ -1144,6 +1153,50 @@ textarea:focus {
 
 .pwa-bulk-header-card {
   margin-bottom: 10px;
+}
+
+.pwa-bulk-type-seg {
+  margin-bottom: 0;
+}
+
+.pwa-bulk-adv-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pwa-bulk-adv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-input);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pwa-bulk-adv-btn.is-open .pwa-chevron {
+  transform: rotate(180deg);
+}
+
+.pwa-bulk-adv-btn.has-draft {
+  border-color: var(--color-warn);
+  background-color: var(--bg-warn-soft);
+  color: var(--text-warn-soft);
+}
+
+.pwa-bulk-adv-fields {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-default);
 }
 
 .pwa-bulk-card {
@@ -1324,6 +1377,10 @@ textarea:focus {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.pwa-summary-chips {
+  margin-bottom: 10px;
 }
 
 .pwa-chevron-right {

@@ -13,15 +13,21 @@ function currentYearMonth() {
 }
 
 const ICON_CHEVRON_RIGHT = `
-  <svg class="pwa-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg class="pwa-chevron-right" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="m9 18 6-6-6-6"></path>
   </svg>
 `;
 
 export async function renderSummaryView(container, { state, onOpenDetail }) {
   const yearMonth = state.summaryMonth || currentYearMonth();
+  const typeFilter = state.summaryLowFilter || 'ALL'; // 'ALL' | 'FINISHED_GOODS' | 'RAW_MATERIAL'
   const metrics = await getSummaryMetrics(yearMonth);
-  const lowCount = metrics.lowStockItems.length;
+
+  const allLow = metrics.lowStockItems;
+  const fgLowCount = allLow.filter((it) => it.type === 'FINISHED_GOODS').length;
+  const rmLowCount = allLow.filter((it) => it.type === 'RAW_MATERIAL').length;
+  const filteredLow =
+    typeFilter === 'ALL' ? allLow : allLow.filter((it) => it.type === typeFilter);
 
   container.innerHTML = `
     <section class="pwa-card pwa-period-card" aria-label="Pilih periode">
@@ -44,8 +50,8 @@ export async function renderSummaryView(container, { state, onOpenDetail }) {
       </article>
       <article class="pwa-metric-card">
         <span class="pwa-metric-label">Stok &le; 0</span>
-        <strong class="pwa-metric-value ${lowCount > 0 ? 'is-negative' : ''}">
-          ${formatNumberId(lowCount)}
+        <strong class="pwa-metric-value ${allLow.length > 0 ? 'is-negative' : ''}">
+          ${formatNumberId(allLow.length)}
         </strong>
       </article>
     </section>
@@ -58,31 +64,49 @@ export async function renderSummaryView(container, { state, onOpenDetail }) {
 
     <div class="pwa-section-head">
       <h2 class="pwa-section-title" style="margin: 0;">Barang Stok Kosong / Minus</h2>
-      <span class="pwa-count-pill ${lowCount > 0 ? 'is-danger' : 'is-ok'}">${formatNumberId(lowCount)}</span>
+      <span class="pwa-count-pill ${allLow.length > 0 ? 'is-danger' : 'is-ok'}">${formatNumberId(allLow.length)}</span>
+    </div>
+
+    <div class="pwa-filter-chips pwa-summary-chips" role="tablist" aria-label="Filter tipe stok kosong">
+      <button type="button" class="pwa-filter-chip ${typeFilter === 'ALL' ? 'is-active' : ''}" data-low-filter="ALL" aria-pressed="${String(typeFilter === 'ALL')}">
+        Semua (${formatNumberId(allLow.length)})
+      </button>
+      <button type="button" class="pwa-filter-chip ${typeFilter === 'FINISHED_GOODS' ? 'is-active' : ''}" data-low-filter="FINISHED_GOODS" aria-pressed="${String(typeFilter === 'FINISHED_GOODS')}">
+        Produk Jadi (${formatNumberId(fgLowCount)})
+      </button>
+      <button type="button" class="pwa-filter-chip ${typeFilter === 'RAW_MATERIAL' ? 'is-active' : ''}" data-low-filter="RAW_MATERIAL" aria-pressed="${String(typeFilter === 'RAW_MATERIAL')}">
+        Bahan Baku (${formatNumberId(rmLowCount)})
+      </button>
     </div>
 
     <section class="pwa-list" aria-label="Daftar barang stok kosong atau minus">
       ${
-        lowCount === 0
+        allLow.length === 0
           ? `<div class="pwa-empty">Semua barang memiliki stok positif.</div>`
-          : metrics.lowStockItems
-              .map((it) => {
-                const balClass = it.balance < 0 ? 'is-negative' : 'is-zero';
-                const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
-                return `
-                  <button type="button" class="pwa-row pwa-item-card" data-uuid="${esc(it.uuid)}">
-                    <div class="pwa-item-info">
-                      <div class="pwa-item-name">${esc(it.name)}</div>
-                      <div class="pwa-row-sub">${esc(it.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi')}</div>
-                    </div>
-                    <div class="pwa-summary-right">
-                      <span class="pwa-item-bal ${balClass}">${formatNumberId(it.balance)}${unitHtml}</span>
-                      ${ICON_CHEVRON_RIGHT}
-                    </div>
-                  </button>
-                `;
-              })
-              .join('')
+          : filteredLow.length === 0
+            ? `<div class="pwa-empty">Tidak ada stok kosong/minus pada kategori ini.</div>`
+            : filteredLow
+                .map((it) => {
+                  const balClass = it.balance < 0 ? 'is-negative' : 'is-zero';
+                  const unitHtml = it.unit ? ` <span class="pwa-unit">${esc(it.unit)}</span>` : '';
+                  return `
+                    <button type="button" class="pwa-row pwa-item-card" data-uuid="${esc(it.uuid)}">
+                      <div class="pwa-item-info">
+                        <div class="pwa-item-name">${esc(it.name)}</div>
+                        ${
+                          typeFilter === 'ALL'
+                            ? `<div class="pwa-row-sub">${esc(it.type === 'RAW_MATERIAL' ? 'Bahan Baku' : 'Produk Jadi')}</div>`
+                            : ''
+                        }
+                      </div>
+                      <div class="pwa-summary-right">
+                        <span class="pwa-item-bal ${balClass}">${formatNumberId(it.balance)}${unitHtml}</span>
+                        ${ICON_CHEVRON_RIGHT}
+                      </div>
+                    </button>
+                  `;
+                })
+                .join('')
       }
     </section>
   `;
@@ -90,6 +114,13 @@ export async function renderSummaryView(container, { state, onOpenDetail }) {
   container.querySelector('#r-month').addEventListener('change', (e) => {
     state.summaryMonth = e.target.value || currentYearMonth();
     renderSummaryView(container, { state, onOpenDetail });
+  });
+
+  container.querySelectorAll('[data-low-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.summaryLowFilter = btn.dataset.lowFilter;
+      renderSummaryView(container, { state, onOpenDetail });
+    });
   });
 
   container.querySelectorAll('.pwa-row[data-uuid]').forEach((row) => {

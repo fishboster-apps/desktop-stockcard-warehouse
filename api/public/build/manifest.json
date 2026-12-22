@@ -37,7 +37,7 @@
     "isEntry": true
   },
   "resources/css/pwa.css": {
-    "file": "assets/pwa-BduzBEbS.css",
+    "file": "assets/pwa-9NLgagRS.css",
     "name": "pwa",
     "names": [
       "pwa.css"
@@ -52,7 +52,7 @@
     "isEntry": true
   },
   "resources/js/pwa/app.js": {
-    "file": "assets/app-D2B8OZ6o.js",
+    "file": "assets/app-BkY95bTW.js",
     "name": "app",
     "src": "resources/js/pwa/app.js",
     "isEntry": true

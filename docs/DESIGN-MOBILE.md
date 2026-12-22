@@ -55,7 +55,7 @@ Bagian ini mengunci agar desain tetap **100% sesuai database dan implementasi ny
 - Font stack: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` (offline-ready).
 - **Android / Default:** `15px` (judul, nama barang, saldo item) · `13px` (body, label, tombol, input) · `10px` (caption, badge, nav label).
 - **iOS WebKit Override:** `input, select, textarea` otomatis `16px` melalui `@supports (-webkit-touch-callout: none)` untuk mencegah auto-zoom iOS.
-- **Angka Utama Khusus:** Saldo utama Detail & metrik utama Ringkasan menggunakan `20px` Bold (`tabular-nums`).
+- **Angka Utama Khusus:** Seluruh elemen mengikuti strict `15 / 13 / 10` (hierarki melalui bobot `700/600/400`, warna, dan spacing). Warna stok: `< 0` merah (`#B91C1C`), `= 0` amber (`#B45309`), `> 0` hitam (`#0F172A`).
 
 ### C. Layout & Spacing
 - Viewport desain referensi: `390 × 844` (di desktop tetap dibatasi container `max-width: 480px`).
@@ -324,12 +324,14 @@ Agar proses iterasi cepat dan tidak menghasilkan kode bloat (seperti `cdn.tailwi
 
 ## 8. Checklist QA Sebelum Implementasi Selesai
 
-- [ ] Tidak ada fitur `Arsip / Pulihkan` (`trash`) di UI Mobile.
-- [ ] Semua input/select/textarea memiliki `font-size >= 16px`.
-- [ ] Harga hanya muncul untuk `RAW_MATERIAL` (tidak pernah di `FINISHED_GOODS`).
-- [ ] Label `Distribusi` / `Expired (Exp)` adaptif mengikuti `item.type`.
-- [ ] Tombol Sync mudah dijangkau dari Top Bar + progres batch terlihat saat sync berjalan.
-- [ ] Semua angka saldo/qty/nominal memakai `tabular-nums` rata kanan; stok `<= 0` berwarna merah.
-- [ ] Bottom nav tepat 4 tab dengan ikon SVG + aman terhadap notch/gesture bar (`safe-area-inset-bottom`).
-- [ ] Banner Wajib Sync & layar Sesi Tidak Aktif jelas tanpa form login.
-- [ ] Dibangun ulang via `npm.cmd run build` dan bebas dari dependensi CDN eksternal.
+- [x] Tidak ada fitur `Arsip / Pulihkan` (`trash`) di UI Mobile.
+- [x] Tipografi strict `15 / 13 / 10` di Android/default; input/select/textarea `16px` di iOS WebKit.
+- [x] Harga hanya muncul untuk `RAW_MATERIAL` (tidak pernah di `FINISHED_GOODS`).
+- [x] Label `Distribusi` / `Expired (Exp)` adaptif mengikuti `item.type` (dan dipisah di `Massal` & filter chip `Ringkasan`).
+- [x] Toggle global `Opsi Lanjutan` di `Massal` menyimpan draft saat dimatikan dan memberi `confirm()` singkat jika masih ada draft manual saat simpan.
+- [x] Tombol `Ubah` di kartu transaksi Detail sejajar kanan dengan keterangan/meta; tampilan tanggal `DD/MM/YYYY`.
+- [x] Tombol Sync mudah dijangkau dari Top Bar + progres sync berjalan.
+- [x] Semua angka saldo/qty/nominal memakai `tabular-nums` rata kanan; `< 0` merah, `= 0` amber.
+- [x] Bottom nav tepat 4 tab dengan ikon SVG `20×20` defensif + `safe-area-inset-bottom`.
+- [x] Banner Wajib Sync & layar Sesi Tidak Aktif jelas tanpa form login.
+- [x] Hasil `npm run build` di `api/public/build/` ter-track & bebas dependensi CDN eksternal.

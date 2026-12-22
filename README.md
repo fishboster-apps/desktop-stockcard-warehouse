@@ -56,7 +56,7 @@ stockCard/
 3. Atur konfigurasi keamanan di `.env`:
    - `STOCKCARD_ADDRESS_KEY_HASH`: hash bcrypt dari `X-Address-Key` (`php artisan tinker --execute="echo Hash::make('your-key');"`).
    - `STOCKCARD_ALLOW_AUTO_CREATE_WAREHOUSE=false` (direkomendasikan untuk produksi agar pembuatan gudang hanya melalui CLI).
-4. Build aset PWA (vanilla CSS/JS via Vite, tanpa CDN eksternal):
+4. Build aset PWA (hasil di `api/public/build/` ikut di-track agar `git pull` di Hostinger langsung sinkron):
    ```powershell
    npm run build
    ```
@@ -79,9 +79,11 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 ---
 
 ## Highlights PWA Mobile (v4)
-- **Offline-first** dengan IndexedDB + *manual sync* (pagination `has_more`, `network-first` app shell di Service Worker).
+- **Offline-first** dengan IndexedDB + *manual sync* (pagination `has_more`, `network-first` app shell di Service Worker `v3`).
 - **Tanpa Arsip / Trash (`Arsip / Pulihkan`)** dan **tanpa form login** di web (akses hanya via QR sekali pakai dari Desktop).
-- **Tipografi adaptif:** `15px / 13px / 10px` pada Android/default, dan otomatis `16px` pada `<input>/<select>/<textarea>` di iOS WebKit untuk mencegah auto-zoom.
+- **Tipografi strict `15 / 13 / 10`** pada Android/default (dan otomatis `16px` khusus `<input>/<select>/<textarea>` di iOS WebKit anti auto-zoom).
+- **Warna stok tegas & tenang:** `< 0` merah (`#B91C1C`), `= 0` amber (`#B45309`), `> 0` hitam.
+- **Alur `Massal` & `Ringkasan` terpisah per tipe:** pemilih `Produk Jadi | Bahan Baku` di `Massal` (`Distribusi` di header utk Produk Jadi, 1 toggle global `Opsi Lanjutan` dengan simpan draft & konfirmasi singkat), serta filter chip `Semua / Produk Jadi / Bahan Baku` di `Ringkasan`.
 
 ---
 

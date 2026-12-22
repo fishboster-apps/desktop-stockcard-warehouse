@@ -17,37 +17,63 @@ function createEmptyRow() {
   return {
     item_uuid: '',
     batch_no: '',
-    distribution: '',
+    exp: '',
     qty: '',
+    notes: '',
     unit_price: '',
-    showAdv: false,
+    priceTouched: false,
   };
 }
 
 const ICON_CLOSE = `
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M18 6 6 18"></path>
     <path d="m6 6 12 12"></path>
   </svg>
 `;
 
 const ICON_CHEVRON = `
-  <svg class="pwa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg class="pwa-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="m6 9 6 6 6-6"></path>
   </svg>
 `;
 
+function rowHasAnyInput(r) {
+  return Boolean(
+    r.item_uuid ||
+      String(r.batch_no || '').trim() ||
+      String(r.exp || '').trim() ||
+      String(r.qty || '').trim() ||
+      String(r.notes || '').trim() ||
+      r.priceTouched
+  );
+}
+
+function hasHiddenDraft(rows, isRaw) {
+  return rows.some(
+    (r) => String(r.notes || '').trim() !== '' || (isRaw && r.priceTouched)
+  );
+}
+
 export async function renderBulkView(container, { state }) {
   const mode = state.bulkMode || 'IN'; // 'IN' | 'OUT'
+  const itemType = state.bulkItemType || state.itemType || 'FINISHED_GOODS';
+  state.bulkItemType = itemType;
+  const isRaw = itemType === 'RAW_MATERIAL';
+
   const dateVal = state.bulkDate || todayDateStr();
   const descVal = state.bulkDesc || '';
+  const distVal = state.bulkDist || '';
+  const showAdv = Boolean(state.bulkShowAdv);
+
   if (!state.bulkRows || state.bulkRows.length === 0) {
     state.bulkRows = [createEmptyRow()];
   }
 
-  const items = await getActiveItemsWithBalance();
+  const items = await getActiveItemsWithBalance({ type: itemType });
   const itemMap = new Map(items.map((it) => [it.uuid, it]));
   const filledCount = state.bulkRows.filter((r) => r.item_uuid && Number(r.qty) > 0).length;
+  const hiddenDraft = !showAdv && hasHiddenDraft(state.bulkRows, isRaw);
 
   const updateSaveLabel = () => {
     const btn = container.querySelector('#btn-save-bulk');
@@ -57,32 +83,68 @@ export async function renderBulkView(container, { state }) {
     btn.textContent = count > 0 ? `Simpan Semua · ${modeLabel} (${count})` : `Simpan Semua (${modeLabel})`;
   };
 
+  const updateAdvToggleState = () => {
+    const advBtn = container.querySelector('#btn-bulk-adv');
+    const advText = container.querySelector('#bulk-adv-text');
+    if (!advBtn || !advText) return;
+    const draft = !showAdv && hasHiddenDraft(state.bulkRows, isRaw);
+    advBtn.classList.toggle('has-draft', draft);
+    advText.textContent = draft ? 'Opsi Lanjutan (ada draft)' : 'Opsi Lanjutan';
+  };
+
   container.innerHTML = `
     <div class="pwa-bulk-wrap">
       <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal">
-        <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Massal: Masuk</button>
-        <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Massal: Keluar</button>
+        <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Masuk</button>
+        <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Keluar</button>
       </div>
 
       <section class="pwa-card pwa-bulk-header-card" aria-label="Informasi umum transaksi massal">
         <div class="pwa-field">
+          <label>Tipe Barang</label>
+          <div class="pwa-segmented pwa-bulk-type-seg" role="tablist" aria-label="Tipe barang">
+            <button type="button" role="tab" aria-selected="${String(!isRaw)}" class="pwa-seg-btn ${!isRaw ? 'is-active' : ''}" data-item-type="FINISHED_GOODS">Produk Jadi</button>
+            <button type="button" role="tab" aria-selected="${String(isRaw)}" class="pwa-seg-btn ${isRaw ? 'is-active' : ''}" data-item-type="RAW_MATERIAL">Bahan Baku</button>
+          </div>
+        </div>
+        <div class="pwa-field">
           <label for="m-date">Tanggal <span class="pwa-req" aria-hidden="true">*</span></label>
           <input type="date" id="m-date" value="${esc(dateVal)}" class="pwa-tabular">
         </div>
-        <div class="pwa-field" style="margin-bottom: 0;">
+        <div class="pwa-field" ${isRaw ? 'style="margin-bottom: 0;"' : ''}>
           <label for="m-desc">Keterangan Umum <span class="pwa-req" aria-hidden="true">*</span></label>
           <input type="text" id="m-desc" value="${esc(descVal)}" placeholder="Misal: Penerimaan Supplier / Produksi">
         </div>
+        ${
+          !isRaw
+            ? `
+          <div class="pwa-field" style="margin-bottom: 0;">
+            <label for="m-dist-header">Distribusi</label>
+            <input type="text" id="m-dist-header" value="${esc(distVal)}" placeholder="Opsional (berlaku semua baris)">
+          </div>
+        `
+            : ''
+        }
       </section>
+
+      <div class="pwa-bulk-adv-bar">
+        <button type="button" class="pwa-bulk-adv-btn ${showAdv ? 'is-open' : ''} ${hiddenDraft ? 'has-draft' : ''}" id="btn-bulk-adv" aria-expanded="${String(showAdv)}">
+          <span id="bulk-adv-text">${hiddenDraft ? 'Opsi Lanjutan (ada draft)' : 'Opsi Lanjutan'}</span>
+          ${ICON_CHEVRON}
+        </button>
+        <span class="pwa-row-sub">${isRaw ? 'Catatan & Harga' : 'Catatan'}</span>
+      </div>
 
       <div id="bulk-rows">
         ${state.bulkRows
           .map((row, idx) => {
             const selectedItem = itemMap.get(row.item_uuid);
-            const isRaw = selectedItem?.type === 'RAW_MATERIAL';
-            const distOrExpLabel = isRaw ? 'Expired (Exp)' : 'Distribusi';
             const qtyLabel = selectedItem?.unit ? `Jumlah (${esc(selectedItem.unit)})` : 'Jumlah';
-            const priceVal = row.unit_price !== '' ? row.unit_price : selectedItem?.latest_price ?? 0;
+            const priceVal = row.priceTouched
+              ? row.unit_price
+              : selectedItem
+                ? selectedItem.latest_price ?? 0
+                : '';
 
             return `
               <article class="pwa-card pwa-bulk-card" data-idx="${idx}">
@@ -98,7 +160,7 @@ export async function renderBulkView(container, { state }) {
                 <div class="pwa-field">
                   <label for="m-item-${idx}">Nama Barang <span class="pwa-req" aria-hidden="true">*</span></label>
                   <select id="m-item-${idx}" class="m-item" data-idx="${idx}">
-                    <option value="">-- Pilih Barang --</option>
+                    <option value="">-- Pilih ${isRaw ? 'Bahan Baku' : 'Produk Jadi'} --</option>
                     ${items
                       .map(
                         (it) =>
@@ -108,35 +170,50 @@ export async function renderBulkView(container, { state }) {
                   </select>
                 </div>
 
-                <div class="pwa-field-row">
+                ${
+                  isRaw
+                    ? `
+                  <div class="pwa-field-row">
+                    <div class="pwa-field">
+                      <label for="m-batch-${idx}">No. Batch</label>
+                      <input type="text" id="m-batch-${idx}" class="m-batch" data-idx="${idx}" value="${esc(row.batch_no)}" placeholder="Opsional">
+                    </div>
+                    <div class="pwa-field">
+                      <label for="m-exp-${idx}">Expired (Exp)</label>
+                      <input type="text" id="m-exp-${idx}" class="m-exp" data-idx="${idx}" value="${esc(row.exp)}" placeholder="Opsional">
+                    </div>
+                  </div>
+                `
+                    : `
                   <div class="pwa-field">
                     <label for="m-batch-${idx}">No. Batch</label>
                     <input type="text" id="m-batch-${idx}" class="m-batch" data-idx="${idx}" value="${esc(row.batch_no)}" placeholder="Opsional">
                   </div>
-                  <div class="pwa-field">
-                    <label for="m-dist-${idx}">${distOrExpLabel}</label>
-                    <input type="text" id="m-dist-${idx}" class="m-dist" data-idx="${idx}" value="${esc(row.distribution)}" placeholder="Opsional">
-                  </div>
-                </div>
+                `
+                }
 
-                <div class="pwa-field" style="margin-bottom: 0;">
+                <div class="pwa-field" ${showAdv ? '' : 'style="margin-bottom: 0;"'}>
                   <label for="m-qty-${idx}">${qtyLabel} <span class="pwa-req" aria-hidden="true">*</span></label>
                   <input type="number" id="m-qty-${idx}" class="num-right m-qty" data-idx="${idx}" min="0.01" step="any" value="${esc(row.qty)}" placeholder="0" inputmode="decimal">
                 </div>
 
                 ${
-                  isRaw
+                  showAdv
                     ? `
-                  <div class="pwa-accordion" style="margin-top: 10px;">
-                    <button type="button" class="pwa-accordion-toggle m-toggle-adv" data-idx="${idx}" aria-expanded="${String(Boolean(row.showAdv))}">
-                      <span>Opsi Lanjutan (Harga Satuan)</span>
-                      ${ICON_CHEVRON}
-                    </button>
-                    <div class="pwa-accordion-body m-adv-box" ${row.showAdv ? '' : 'hidden'}>
-                      <div class="pwa-field" style="margin-bottom: 0;">
+                  <div class="pwa-bulk-adv-fields">
+                    ${
+                      isRaw
+                        ? `
+                      <div class="pwa-field">
                         <label for="m-price-${idx}">Harga Satuan (Rp)</label>
-                        <input type="number" id="m-price-${idx}" class="num-right m-price" data-idx="${idx}" min="0" step="1" value="${esc(priceVal)}" inputmode="numeric">
+                        <input type="number" id="m-price-${idx}" class="num-right m-price" data-idx="${idx}" min="0" step="1" value="${esc(priceVal)}" placeholder="0" inputmode="numeric">
                       </div>
+                    `
+                        : ''
+                    }
+                    <div class="pwa-field" style="margin-bottom: 0;">
+                      <label for="m-notes-${idx}">Catatan</label>
+                      <input type="text" id="m-notes-${idx}" class="m-notes" data-idx="${idx}" value="${esc(row.notes)}" placeholder="Opsional">
                     </div>
                   </div>
                 `
@@ -160,9 +237,23 @@ export async function renderBulkView(container, { state }) {
     </div>
   `;
 
-  container.querySelectorAll('.pwa-seg-btn').forEach((btn) => {
+  container.querySelectorAll('[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.bulkMode = btn.dataset.mode;
+      renderBulkView(container, { state });
+    });
+  });
+
+  container.querySelectorAll('[data-item-type]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextType = btn.dataset.itemType;
+      if (nextType === itemType) return;
+      if (state.bulkRows.some(rowHasAnyInput)) {
+        if (!confirm('Ganti tipe barang akan mengosongkan baris saat ini. Lanjutkan?')) return;
+      }
+      state.bulkItemType = nextType;
+      state.bulkRows = [createEmptyRow()];
+      state.bulkDist = '';
       renderBulkView(container, { state });
     });
   });
@@ -175,12 +266,25 @@ export async function renderBulkView(container, { state }) {
     state.bulkDesc = e.target.value;
   });
 
+  const distHeader = container.querySelector('#m-dist-header');
+  if (distHeader) {
+    distHeader.addEventListener('input', (e) => {
+      state.bulkDist = e.target.value;
+    });
+  }
+
+  container.querySelector('#btn-bulk-adv').addEventListener('click', () => {
+    state.bulkShowAdv = !showAdv;
+    renderBulkView(container, { state });
+  });
+
   container.querySelectorAll('.m-item').forEach((sel) => {
     sel.addEventListener('change', () => {
       const idx = Number(sel.dataset.idx);
       state.bulkRows[idx].item_uuid = sel.value;
       const it = itemMap.get(sel.value);
-      state.bulkRows[idx].unit_price = it && it.type === 'RAW_MATERIAL' ? String(it.latest_price ?? 0) : '';
+      state.bulkRows[idx].unit_price = it && isRaw ? String(it.latest_price ?? 0) : '';
+      state.bulkRows[idx].priceTouched = false;
       renderBulkView(container, { state });
     });
   });
@@ -191,9 +295,9 @@ export async function renderBulkView(container, { state }) {
     });
   });
 
-  container.querySelectorAll('.m-dist').forEach((inp) => {
+  container.querySelectorAll('.m-exp').forEach((inp) => {
     inp.addEventListener('input', () => {
-      state.bulkRows[Number(inp.dataset.idx)].distribution = inp.value;
+      state.bulkRows[Number(inp.dataset.idx)].exp = inp.value;
     });
   });
 
@@ -206,15 +310,17 @@ export async function renderBulkView(container, { state }) {
 
   container.querySelectorAll('.m-price').forEach((inp) => {
     inp.addEventListener('input', () => {
-      state.bulkRows[Number(inp.dataset.idx)].unit_price = inp.value;
+      const idx = Number(inp.dataset.idx);
+      state.bulkRows[idx].unit_price = inp.value;
+      state.bulkRows[idx].priceTouched = true;
+      updateAdvToggleState();
     });
   });
 
-  container.querySelectorAll('.m-toggle-adv').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.idx);
-      state.bulkRows[idx].showAdv = !state.bulkRows[idx].showAdv;
-      renderBulkView(container, { state });
+  container.querySelectorAll('.m-notes').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      state.bulkRows[Number(inp.dataset.idx)].notes = inp.value;
+      updateAdvToggleState();
     });
   });
 
@@ -242,32 +348,41 @@ export async function renderBulkView(container, { state }) {
       return;
     }
 
-    const validRows = state.bulkRows
-      .filter((r) => r.item_uuid && Number(r.qty) > 0)
-      .map((r) => {
-        const it = itemMap.get(r.item_uuid);
-        const isRaw = it?.type === 'RAW_MATERIAL';
-        return {
-          item_uuid: r.item_uuid,
-          date: state.bulkDate || todayDateStr(),
-          description: desc,
-          batch_no: r.batch_no,
-          distribution: isRaw ? '' : r.distribution,
-          exp: isRaw ? r.distribution : '',
-          in_qty: mode === 'IN' ? Number(r.qty) : 0,
-          out_qty: mode === 'OUT' ? Number(r.qty) : 0,
-          unit_price: isRaw && r.unit_price !== '' ? Number(r.unit_price) : isRaw ? undefined : 0,
-        };
-      });
-
-    if (validRows.length === 0) {
+    const validDrafts = state.bulkRows.filter((r) => r.item_uuid && Number(r.qty) > 0);
+    if (validDrafts.length === 0) {
       showToast('Pilih minimal 1 barang dengan jumlah > 0');
       return;
     }
 
+    const includeAdv = Boolean(state.bulkShowAdv);
+    if (!includeAdv && hasHiddenDraft(validDrafts, isRaw)) {
+      if (!confirm('Opsi Lanjutan mati. Catatan/Harga tidak akan ikut disimpan. Tetap simpan?')) {
+        return;
+      }
+    }
+
+    const validRows = validDrafts.map((r) => ({
+      item_uuid: r.item_uuid,
+      date: state.bulkDate || todayDateStr(),
+      description: desc,
+      batch_no: r.batch_no,
+      distribution: isRaw ? '' : state.bulkDist || '',
+      exp: isRaw ? r.exp : '',
+      notes: includeAdv ? r.notes : '',
+      in_qty: mode === 'IN' ? Number(r.qty) : 0,
+      out_qty: mode === 'OUT' ? Number(r.qty) : 0,
+      unit_price: isRaw
+        ? includeAdv && r.priceTouched && r.unit_price !== ''
+          ? Number(r.unit_price)
+          : undefined
+        : 0,
+    }));
+
     const savedCount = await saveBulkTransactions(validRows);
     state.bulkRows = [createEmptyRow()];
     state.bulkDesc = '';
+    state.bulkDist = '';
+    state.bulkShowAdv = false;
     await updateConnectionAndGate();
     showToast(`${savedCount} transaksi disimpan`);
     renderBulkView(container, { state });
