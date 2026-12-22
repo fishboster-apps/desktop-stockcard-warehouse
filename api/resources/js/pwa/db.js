@@ -46,6 +46,17 @@ export async function getAll(storeName) {
   });
 }
 
+export async function getByIndex(storeName, indexName, value) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const index = tx.objectStore(storeName).index(indexName);
+    const req = index.getAll(IDBKeyRange.only(value));
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function putMany(storeName, records) {
   if (!records || records.length === 0) return;
   const db = await openDb();
@@ -57,6 +68,53 @@ export async function putMany(storeName, records) {
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function commitAtomic({ items = [], transactions = [], meta = [] } = {}) {
+  const entries = [
+    ['items', items],
+    ['transactions', transactions],
+    ['meta', meta],
+  ].filter(([, records]) => Array.isArray(records) && records.length > 0);
+
+  if (entries.length === 0) return;
+
+  const storeNames = entries.map(([name]) => name);
+  const db = await openDb();
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeNames, 'readwrite');
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err || tx.error || new Error('Transaksi IndexedDB dibatalkan.'));
+    };
+
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    tx.onerror = () => fail(tx.error);
+    tx.onabort = () => fail(tx.error);
+
+    try {
+      for (const [name, records] of entries) {
+        const store = tx.objectStore(name);
+        for (const rec of records) {
+          store.put(rec);
+        }
+      }
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        // Abaikan jika transaksi sudah selesai/dibatalkan
+      }
+      fail(err);
+    }
   });
 }
 

@@ -7,7 +7,7 @@ import {
   softDeleteItem,
   softDeleteTransactions,
 } from '../store.js';
-import { showToast, updateConnectionAndGate } from '../sync.js';
+import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
 import { openItemFormSheet } from './items.js';
 
 function esc(str) {
@@ -130,12 +130,13 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
 
   document.body.appendChild(overlay);
   const submitBtn = overlay.querySelector('[data-requires-sync-unlocked]');
-  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked);
+  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
 
+  let isSubmitting = false;
   const close = () => overlay.remove();
   overlay.querySelector('#sheet-close').addEventListener('click', close);
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay && !isSubmitting) close();
   });
 
   const btnAdv = overlay.querySelector('#btn-toggle-adv');
@@ -150,6 +151,7 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
 
   overlay.querySelector('#trans-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isSubmitting || window.__pwaIsSyncing) return;
     if (window.__pwaSyncLocked) {
       showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
       return;
@@ -161,25 +163,57 @@ export function openTransFormSheet({ item, mode = 'IN', existingTrans = null, on
     const unitPrice = isRaw ? (priceEl ? Number(priceEl.value) || 0 : Number(defaultPrice) || 0) : 0;
     const distExpVal = overlay.querySelector('#t-dist').value;
 
-    await saveTransaction(
-      {
-        item_uuid: item.uuid,
-        date: overlay.querySelector('#t-date').value,
-        description: overlay.querySelector('#t-desc').value,
-        distribution: isRaw ? '' : distExpVal,
-        exp: isRaw ? distExpVal : '',
-        batch_no: overlay.querySelector('#t-batch').value,
-        notes: overlay.querySelector('#t-notes').value,
-        in_qty: isIn ? qty : 0,
-        out_qty: isIn ? 0 : qty,
-        unit_price: unitPrice,
-      },
-      existingTrans?.uuid || null
-    );
+    const payload = {
+      item_uuid: item.uuid,
+      date: overlay.querySelector('#t-date').value,
+      description: overlay.querySelector('#t-desc').value,
+      distribution: isRaw ? '' : distExpVal,
+      exp: isRaw ? distExpVal : '',
+      batch_no: overlay.querySelector('#t-batch').value,
+      notes: overlay.querySelector('#t-notes').value,
+      in_qty: isIn ? qty : 0,
+      out_qty: isIn ? 0 : qty,
+      unit_price: unitPrice,
+    };
 
-    await updateConnectionAndGate();
-    showToast('Transaksi disimpan');
+    isSubmitting = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan...';
+    }
+
+    let saveOutcome = null;
+    try {
+      saveOutcome = await runSaveWithOptionalSync(
+        () => saveTransaction(payload, existingTrans?.uuid || null),
+        {
+          onSyncStart: () => {
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.textContent = 'Menyimpan & sinkron...';
+            }
+          },
+          onSyncEnd: () => {
+            if (submitBtn) {
+              submitBtn.textContent = 'Simpan';
+              submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+            }
+          },
+        }
+      );
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan transaksi');
+      if (submitBtn) {
+        submitBtn.textContent = 'Simpan';
+        submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+      }
+      return;
+    } finally {
+      isSubmitting = false;
+    }
+
     close();
+    if (saveOutcome?.error?.code === 'auth') return;
     if (onSaved) await onSaved();
   });
 }
@@ -197,6 +231,8 @@ const ICON_CHECK = `
   </svg>
 `;
 
+const DETAIL_PAGE_SIZE = 50;
+
 export async function renderDetailView(container, { itemUuid, state, onBack }) {
   const item = await getItemByUuid(itemUuid);
   if (!item) {
@@ -208,6 +244,11 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     state.detailLastItemUuid = itemUuid;
     state.detailSelectMode = false;
     state.detailSelectedUuids = new Set();
+    state.detailVisibleLimit = DETAIL_PAGE_SIZE;
+  }
+
+  if (!Number.isFinite(state.detailVisibleLimit) || state.detailVisibleLimit < DETAIL_PAGE_SIZE) {
+    state.detailVisibleLimit = DETAIL_PAGE_SIZE;
   }
 
   const isRaw = item.type === 'RAW_MATERIAL';
@@ -225,6 +266,19 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
       return (isIn && filterIn) || (!isIn && filterOut);
     })
     .reverse();
+
+  const totalFiltered = filteredTrans.length;
+  const visibleLimit = Math.min(state.detailVisibleLimit, totalFiltered);
+  const visibleTrans = filteredTrans.slice(0, visibleLimit);
+  const remainingCount = Math.max(0, totalFiltered - visibleTrans.length);
+  const nextBatchCount = Math.min(DETAIL_PAGE_SIZE, remainingCount);
+  const filterSuffix = !filterOut ? ' (Masuk saja)' : !filterIn ? ' (Keluar saja)' : '';
+  const countMetaText =
+    totalFiltered === 0
+      ? ''
+      : remainingCount > 0
+        ? `Menampilkan ${visibleTrans.length} dari ${totalFiltered} transaksi${filterSuffix}`
+        : `Menampilkan ${totalFiltered} transaksi${filterSuffix}`;
 
   const itemBalClass = item.balance < 0 ? 'is-negative' : item.balance === 0 ? 'is-zero' : '';
   const metaParts = [isRaw ? 'Bahan Baku' : 'Produk Jadi', item.code, item.category].filter(Boolean);
@@ -283,11 +337,13 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
       </button>
     </section>
 
+    ${countMetaText ? `<div class="pwa-submeta pwa-tabular" style="margin-top: -4px; margin-bottom: 10px;">${esc(countMetaText)}</div>` : ''}
+
     ${
       selectMode
         ? `
       <div class="pwa-select-bar">
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all">Pilih Semua</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all">Pilih Semua (${visibleTrans.length})</button>
         <button type="button" class="btn btn-danger btn-sm" id="btn-del-selected" ${selectedUuids.size === 0 ? 'disabled' : ''}>
           Hapus Terpilih (${selectedUuids.size})
         </button>
@@ -298,9 +354,9 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
 
     <section class="pwa-list" aria-label="Riwayat transaksi">
       ${
-        filteredTrans.length === 0
+        visibleTrans.length === 0
           ? `<div class="pwa-empty">Belum ada transaksi untuk barang ini.</div>`
-          : filteredTrans
+          : visibleTrans
               .map((tr) => {
                 const isIn = Number(tr.in_qty) > 0;
                 const qty = isIn ? tr.in_qty : tr.out_qty;
@@ -351,6 +407,20 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
               .join('')
       }
     </section>
+
+    ${
+      remainingCount > 0
+        ? `
+      <div style="margin-top: 10px;">
+        <button type="button" class="btn btn-secondary pwa-btn-block pwa-tabular" id="btn-load-more-trans">
+          Muat ${nextBatchCount} lagi (sisa ${remainingCount})
+        </button>
+      </div>
+    `
+        : totalFiltered > DETAIL_PAGE_SIZE
+          ? `<div class="pwa-submeta pwa-tabular" style="text-align: center; margin-top: 10px;">Semua ${totalFiltered} transaksi ditampilkan</div>`
+          : ''
+    }
   `;
 
   container.querySelector('#btn-back').addEventListener('click', onBack);
@@ -362,11 +432,31 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     });
   });
 
-  container.querySelector('#btn-del-item').addEventListener('click', async () => {
+  const btnDelItem = container.querySelector('#btn-del-item');
+  btnDelItem.addEventListener('click', async () => {
+    if (window.__pwaIsSyncing || window.__pwaSyncLocked) return;
     if (!confirm(`Hapus barang "${item.name}"?`)) return;
-    await softDeleteItem(item.uuid);
-    await updateConnectionAndGate();
-    showToast('Barang dihapus');
+    btnDelItem.disabled = true;
+    btnDelItem.textContent = 'Menyimpan...';
+    let saveOutcome = null;
+    try {
+      saveOutcome = await runSaveWithOptionalSync(() => softDeleteItem(item.uuid), {
+        onSyncStart: () => {
+          btnDelItem.disabled = true;
+          btnDelItem.textContent = 'Menyimpan & sinkron...';
+        },
+        onSyncEnd: () => {
+          btnDelItem.textContent = 'Hapus';
+          btnDelItem.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+        },
+      });
+    } catch (err) {
+      showToast(err?.message || 'Gagal menghapus barang');
+      btnDelItem.textContent = 'Hapus';
+      btnDelItem.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+      return;
+    }
+    if (saveOutcome?.error?.code === 'auth') return;
     onBack();
   });
 
@@ -390,6 +480,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     const nextIn = !filterIn;
     if (!nextIn && !filterOut) return;
     state.detailFilterIn = nextIn;
+    state.detailVisibleLimit = DETAIL_PAGE_SIZE;
     renderDetailView(container, { itemUuid, state, onBack });
   });
 
@@ -397,6 +488,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     const nextOut = !filterOut;
     if (!filterIn && !nextOut) return;
     state.detailFilterOut = nextOut;
+    state.detailVisibleLimit = DETAIL_PAGE_SIZE;
     renderDetailView(container, { itemUuid, state, onBack });
   });
 
@@ -414,33 +506,76 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
     renderDetailView(container, { itemUuid, state, onBack });
   });
 
+  const btnLoadMore = container.querySelector('#btn-load-more-trans');
+  if (btnLoadMore) {
+    btnLoadMore.addEventListener('click', () => {
+      state.detailVisibleLimit = (state.detailVisibleLimit || DETAIL_PAGE_SIZE) + DETAIL_PAGE_SIZE;
+      renderDetailView(container, { itemUuid, state, onBack });
+    });
+  }
+
   if (selectMode) {
+    const btnDelSelected = container.querySelector('#btn-del-selected');
+    const syncSelectedBtn = () => {
+      const count = selectedUuids.size;
+      if (btnDelSelected) {
+        btnDelSelected.textContent = `Hapus Terpilih (${count})`;
+        btnDelSelected.disabled = count === 0 || Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+      }
+    };
+
     container.querySelectorAll('.chk-trans').forEach((chk) => {
       chk.addEventListener('change', () => {
         if (chk.checked) selectedUuids.add(chk.dataset.uuid);
         else selectedUuids.delete(chk.dataset.uuid);
         state.detailSelectedUuids = selectedUuids;
-        renderDetailView(container, { itemUuid, state, onBack });
+        syncSelectedBtn();
       });
     });
 
     container.querySelector('#btn-select-all').addEventListener('click', () => {
-      state.detailSelectedUuids = new Set(filteredTrans.map((t) => t.uuid));
-      renderDetailView(container, { itemUuid, state, onBack });
+      const nextSelected = new Set(visibleTrans.map((t) => t.uuid));
+      state.detailSelectedUuids = nextSelected;
+      selectedUuids.clear();
+      nextSelected.forEach((id) => selectedUuids.add(id));
+      container.querySelectorAll('.chk-trans').forEach((chk) => {
+        chk.checked = selectedUuids.has(chk.dataset.uuid);
+      });
+      syncSelectedBtn();
     });
 
-    container.querySelector('#btn-del-selected').addEventListener('click', async () => {
-      if (selectedUuids.size === 0) return;
-      if (!confirm(`Hapus ${selectedUuids.size} transaksi terpilih?`)) return;
-      await softDeleteTransactions(Array.from(selectedUuids));
+    btnDelSelected.addEventListener('click', async () => {
+      if (selectedUuids.size === 0 || window.__pwaIsSyncing || window.__pwaSyncLocked) return;
+      const count = selectedUuids.size;
+      if (!confirm(`Hapus ${count} transaksi terpilih?`)) return;
+      btnDelSelected.disabled = true;
+      btnDelSelected.textContent = 'Menyimpan...';
+      const targetUuids = Array.from(selectedUuids);
+      let saveOutcome = null;
+      try {
+        saveOutcome = await runSaveWithOptionalSync(() => softDeleteTransactions(targetUuids), {
+          onSyncStart: () => {
+            btnDelSelected.disabled = true;
+            btnDelSelected.textContent = 'Menyimpan & sinkron...';
+          },
+          onSyncEnd: () => {
+            btnDelSelected.textContent = `Hapus Terpilih (${count})`;
+            btnDelSelected.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+          },
+        });
+      } catch (err) {
+        showToast(err?.message || 'Gagal menghapus transaksi');
+        btnDelSelected.textContent = `Hapus Terpilih (${count})`;
+        btnDelSelected.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+        return;
+      }
       state.detailSelectMode = false;
       state.detailSelectedUuids = new Set();
-      await updateConnectionAndGate();
-      showToast('Transaksi dihapus');
+      if (saveOutcome?.error?.code === 'auth') return;
       renderDetailView(container, { itemUuid, state, onBack });
     });
   } else {
-    const transMap = new Map(filteredTrans.map((t) => [t.uuid, t]));
+    const transMap = new Map(visibleTrans.map((t) => [t.uuid, t]));
     container.querySelectorAll('.btn-edit-trans').forEach((btn) => {
       btn.addEventListener('click', () => {
         openTransFormSheet({

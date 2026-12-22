@@ -1,5 +1,5 @@
 import { clearAllData, getDirtyCount, getMeta } from '../db.js';
-import { handleUnauthorized, syncNow } from '../sync.js';
+import { getSyncLogs, handleUnauthorized, syncNowDetailed } from '../sync.js';
 
 function esc(str) {
   return String(str ?? '')
@@ -14,7 +14,7 @@ function getCsrfToken() {
 }
 
 function getAppVersion() {
-  return document.querySelector('meta[name="app-version"]')?.getAttribute('content') || '4.0.0';
+  return document.querySelector('meta[name="app-version"]')?.getAttribute('content') || '5.0.0';
 }
 
 function formatDateTime(iso) {
@@ -39,11 +39,12 @@ const ICON_SYNC = `
 `;
 
 export async function renderMoreView(container, { onSynced = null } = {}) {
-  const [dirtyCount, lastSyncAt, warehouseInfo, sessionInfo] = await Promise.all([
+  const [dirtyCount, lastSyncAt, warehouseInfo, sessionInfo, syncLogs] = await Promise.all([
     getDirtyCount(),
     getMeta('last_sync_at'),
     getMeta('warehouse_info'),
     getMeta('session_info'),
+    getSyncLogs(),
   ]);
 
   const isOnline = navigator.onLine;
@@ -85,8 +86,9 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
           : ''
       }
 
-      <section class="pwa-card pwa-more-card" aria-label="Sinkronisasi manual">
-        <h2 class="pwa-card-title">Sinkronisasi Manual</h2>
+      <section class="pwa-card pwa-more-card" aria-label="Sinkronisasi">
+        <h2 class="pwa-card-title">Sinkronisasi</h2>
+        <p class="pwa-card-desc">Auto-sync aktif saat simpan ketika online. Gunakan tombol ini untuk menarik update tanpa input atau mengirim antrean offline.</p>
         <dl class="pwa-kv-list">
           <div class="pwa-kv-row">
             <dt>Status</dt>
@@ -103,10 +105,42 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
             <dd class="pwa-tabular">${esc(formatDateTime(lastSyncAt))}</dd>
           </div>
         </dl>
-        <button type="button" class="btn btn-primary pwa-btn-block" id="btn-manual-sync" ${!isOnline ? 'disabled' : ''}>
+        <button type="button" class="btn btn-primary pwa-btn-block" id="btn-manual-sync" ${!isOnline || window.__pwaIsSyncing ? 'disabled' : ''}>
           ${ICON_SYNC}
-          <span>Sync Sekarang</span>
+          <span>${window.__pwaIsSyncing ? 'Menyinkronkan...' : 'Sync Sekarang'}</span>
         </button>
+      </section>
+
+      <section class="pwa-card pwa-more-card" aria-label="Riwayat sync lokal">
+        <h2 class="pwa-card-title">Riwayat Sync Lokal</h2>
+        ${
+          syncLogs.length === 0
+            ? '<div class="pwa-row-sub">Belum ada riwayat sync di perangkat ini.</div>'
+            : `
+          <ul class="pwa-logs-list">
+            ${syncLogs
+              .map((lg) => {
+                const pillClass = lg.status === 'ok' ? 'is-in' : lg.status === 'offline' ? 'is-warn' : 'is-out';
+                const statusLabel = lg.status === 'ok' ? 'OK' : lg.status === 'offline' ? 'Offline' : `Gagal (${lg.code ?? '-'})`;
+                const modeLabel = lg.mode === 'auto' ? 'Auto' : 'Manual';
+                const detail =
+                  lg.status === 'ok'
+                    ? `Push: ${lg.pushed ?? 0} · Pull: ${lg.pulled ?? 0}`
+                    : lg.message || '-';
+                return `
+                  <li>
+                    <div class="pwa-card-head">
+                      <span class="pwa-pill ${pillClass}">${esc(statusLabel)}</span>
+                      <span class="pwa-row-sub pwa-tabular">${esc(modeLabel)} · ${esc(formatDateTime(lg.at))}</span>
+                    </div>
+                    <div class="pwa-row-sub pwa-tabular" style="margin-top: 4px;">${esc(detail)}</div>
+                  </li>
+                `;
+              })
+              .join('')}
+          </ul>
+        `
+        }
       </section>
 
       <section class="pwa-card pwa-more-card" aria-label="Info gudang dan sesi">
@@ -169,21 +203,23 @@ export async function renderMoreView(container, { onSynced = null } = {}) {
 
   const btnManualSync = container.querySelector('#btn-manual-sync');
   btnManualSync.addEventListener('click', async () => {
+    if (window.__pwaIsSyncing) return;
     btnManualSync.disabled = true;
     const span = btnManualSync.querySelector('span');
     if (span) span.textContent = 'Menyinkronkan...';
-    const ok = await syncNow();
-    if (ok) {
-      await renderMoreView(container, { onSynced });
-      if (onSynced) await onSynced();
-    } else {
-      btnManualSync.disabled = !navigator.onLine;
-      if (span) span.textContent = 'Sync Sekarang';
-    }
+    const res = await syncNowDetailed({ mode: 'manual' });
+    if (res?.error?.code === 'auth') return;
+    await renderMoreView(container, { onSynced });
+    if (res?.ok && onSynced) await onSynced();
   });
 
   container.querySelector('#btn-logout-web').addEventListener('click', async () => {
-    if (!confirm('Putuskan sesi web perangkat ini? Anda perlu scan ulang QR dari Desktop untuk masuk kembali.')) return;
+    const currentDirty = await getDirtyCount();
+    const confirmMsg =
+      currentDirty > 0
+        ? `Ada ${currentDirty} perubahan lokal belum terkirim yang akan terhapus jika Anda keluar. Tetap putuskan sesi perangkat ini?`
+        : 'Putuskan sesi web perangkat ini? Anda perlu scan ulang QR dari Desktop untuk masuk kembali.';
+    if (!confirm(confirmMsg)) return;
     try {
       await fetch('/web-api/logout', {
         method: 'POST',

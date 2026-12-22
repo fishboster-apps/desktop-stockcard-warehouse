@@ -90,3 +90,51 @@ def test_sync_service_pushes_pending_and_pulls_updates(tmp_path):
         assert progress_events[-1][0] == 100
     finally:
         conn.close()
+
+
+def test_sync_service_shifts_since_and_uses_first_server_time(tmp_path):
+    from src.db.profile_repo import update_profile_sync_state
+
+    conn = init_db(db_path=tmp_path / "sync_overlap.db")
+    try:
+        profile_id = create_profile(
+            conn,
+            profile_name="Overlap",
+            address="https://api.example.com",
+            address_key="ak",
+            warehouse="WH-01",
+            warehouse_key="wk",
+            username="u1",
+            access_token="tok-1",
+            is_active=True,
+        )
+        update_profile_sync_state(conn, profile_id, last_sync_at="2026-12-03T12:00:10+00:00")
+
+        mock_client = MagicMock()
+        mock_client.pull_page.side_effect = [
+            {
+                "items": [],
+                "transactions": [],
+                "has_more": True,
+                "server_time": "2026-12-03T12:05:00+00:00",
+            },
+            {
+                "items": [],
+                "transactions": [],
+                "has_more": False,
+                "server_time": "2026-12-03T12:09:59+00:00",
+            },
+        ]
+
+        svc = SyncService(conn, mock_client, profile_id, batch_size=50)
+        res = svc.sync()
+
+        # since shifted back by 2 seconds
+        first_call_since = mock_client.pull_page.call_args_list[0].kwargs["since"]
+        assert first_call_since == "2026-12-03T12:00:08+00:00"
+
+        # server_time taken from FIRST pull response, not last
+        assert res.server_time == "2026-12-03T12:05:00+00:00"
+        assert get_profile_by_id(conn, profile_id)["last_sync_at"] == "2026-12-03T12:05:00+00:00"
+    finally:
+        conn.close()

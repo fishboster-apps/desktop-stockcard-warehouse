@@ -42,20 +42,17 @@ def test_sync_client_web_auth_endpoints() -> None:
     assert rev_all["revoked_count"] == 1
 
 
-def test_server_dialog_open_web_button_state_and_qr_render() -> None:
+def test_server_dialog_open_web_button_state_and_qr_render(tk_root) -> None:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     init_db(conn)
-
-    root = tk.Tk()
-    root.withdraw()
 
     try:
         # 1. Profile without token -> btn_open_web disabled
         p1 = create_profile(conn, "Gudang A", "https://a.test", "k1", "WH-A", "wk1", "u1")
         set_active_profile(conn, p1)
 
-        dlg = ServerDialog(root, conn)
+        dlg = ServerDialog(tk_root, conn)
         assert str(dlg.btn_open_web.cget("state")) == "disabled"
         assert str(dlg.btn_delete_profile.cget("state")) == "normal"
         dlg._on_new_profile()
@@ -64,7 +61,7 @@ def test_server_dialog_open_web_button_state_and_qr_render() -> None:
 
         # 2. Profile with token -> btn_open_web normal
         update_profile_sync_state(conn, p1, access_token="tok-abc")
-        dlg2 = ServerDialog(root, conn)
+        dlg2 = ServerDialog(tk_root, conn)
         assert str(dlg2.btn_open_web.cget("state")) == "normal"
 
         # 3. WebPairingDialog renders QR image without error & disables session buttons when empty
@@ -83,5 +80,4 @@ def test_server_dialog_open_web_button_state_and_qr_render() -> None:
         qr_dlg._on_close()
         dlg2.destroy()
     finally:
-        root.destroy()
         conn.close()

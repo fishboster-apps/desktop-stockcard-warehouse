@@ -16,7 +16,7 @@ from scripts.seed_produk_jadi import (
     seed,
 )
 
-EXCEL_FILE = Path(__file__).resolve().parent.parent.parent / "docs" / "PRODUK-JADI.xlsx"
+EXCEL_FILE = Path(__file__).resolve().parent.parent.parent / "docs" / ".hide" / "PRODUK-JADI.xlsx"
 
 
 @pytest.fixture

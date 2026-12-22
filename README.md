@@ -17,15 +17,15 @@ stockCard/
 
 ## Versi & Matriks Kompatibilitas
 
-> **Versi Rilis Aktif:** `v4.0.0` (Desktop `.exe` + Laravel API + PWA Mobile)
+> **Versi Rilis Aktif:** `v5.0.0` (Desktop `.exe` + Laravel API + PWA Mobile — menunggu verifikasi E2E akhir)
 
 | Versi | Fokus Utama | Status | Dukungan Versi Sebelumnya |
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | Desktop offline-first (Python + SQLite), ekspor Excel A4 & backup | Selesai | — (rilis awal) |
 | **`v2.x`** | Online-offline sync multi-warehouse (Laravel API + *Mumble-style*) | Selesai | **v1** (auto-migrasi SQLite lokal + backup `.db`) |
 | **`v3.x`** | Harga snapshot Bahan Baku, pengeluaran bulanan & kategori opsional | Selesai | **v1 – v2** (auto-migrasi SQLite & kompatibel API v2) |
-| **`v4.x`** | PWA Mobile (QR pairing, strict `15/13/10`, tanpa Arsip, hardening sync/auth) | **Aktif (`v4.0.0`)** | **v1 – v3** (DB Desktop v1–v3 & `.exe` v2–v4) |
-| **`v5.0`** | Conscious Auto-Sync (`Save → Push + Pull`), transaksi/rollback & proteksi `401` | Draft PRD | **v2 – v4** (0 migrasi MySQL, `.exe` v4 tetap 100% aman) |
+| **`v4.x`** | PWA Mobile (QR pairing, strict `15/13/10`, tanpa Arsip, hardening sync/auth) | Selesai | **v1 – v3** (DB Desktop v1–v3 & `.exe` v2–v4) |
+| **`v5.0`** | Conscious Auto-Sync (`Save → Push + Pull`), transaksi/rollback & proteksi `401` | **Implemented (Uji E2E)** | **v2 – v4** (0 migrasi MySQL, `.exe` v4 tetap 100% aman) |
 | **`v6.0`** | Pelacakan input massal (`bulk_group_uuid`) & hardening skala opsional | Backlog PRD | **v2 – v5** (kolom `NULLABLE` + *preserve* utk `.exe` v4/v5) |
 
 ---
@@ -93,6 +93,14 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 
 ---
 
+## Highlights Conscious Auto-Sync (v5)
+- **Mobile PWA (`api/resources/js/pwa/`):** auto-sync **`Save → Push → Pull`** aktif default saat online (`Menyimpan & sinkron...`, ikon sync Top Bar berputar, `beforeunload` guard selama sync, riwayat 10 sync lokal di tab `Lainnya`, serta proteksi data offline saat `401`/`403`).
+- **Desktop (`desktop/`):** checkbox opsional **`Auto-Sync saat simpan (Push + Pull)`** per profil di **`Pengaturan Koneksi Server`** (default **`OFF`**), *single-flight* dengan progress bar, nol popup sukses pada auto-sync, serta **`WM_DELETE_WINDOW` close guard**.
+- **Aman & Hemat Hosting:** nol polling otomatis saat idle, timeout *fail-fast* (`10` detik auto / `15` detik manual), **0 migrasi MySQL Server**, dan `.exe` v4 lama tetap 100% kompatibel.
+- **Offline tetap utama:** saat offline atau koneksi gagal, data tersimpan aman secara lokal dan dikirim ulang lewat tombol **`Sync`**.
+
+---
+
 ## Highlights PWA Mobile (v4)
 - **Offline-first** dengan IndexedDB + *manual sync* (pagination `has_more`, `network-first` app shell di Service Worker `v3`).
 - **Tanpa Arsip / Trash (`Arsip / Pulihkan`)** dan **tanpa form login** di web (akses hanya via QR sekali pakai dari Desktop).
@@ -124,4 +132,8 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 - [Phase 4.3 — Fondasi PWA, IndexedDB, Mesin Sync Manual & Landing Page](docs/TODOLIST-4/TODOLIST-PHASE-4-3.md)
 - [Phase 4.4 — Implementasi Layar Inti & Parity Fitur PWA Mobile](docs/TODOLIST-4/TODOLIST-PHASE-4-4.md)
 - [PRD v5 (Conscious Auto-Sync: Save → Push + Pull)](docs/PRD-v5.md)
+- [Phase 5.1 — Fondasi Conscious Auto-Sync & Ketahanan Data PWA](docs/TODOLIST-5/TODOLIST-PHASE-5-1.md)
+- [Phase 5.2 — Integrasi View PWA, Feedback UI & Build Vite](docs/TODOLIST-5/TODOLIST-PHASE-5-2.md)
+- [Phase 5.3 — Pengaturan, Engine Auto-Sync & Close Guard Desktop](docs/TODOLIST-5/TODOLIST-PHASE-5-3.md)
+- [Phase 5.4 — Uji E2E Lintas Perangkat, Build Rilis & Dokumentasi](docs/TODOLIST-5/TODOLIST-PHASE-5-4.md)
 - [PRD v6 (Pelacakan Input Massal `bulk_group_uuid` & Hardening Skala)](docs/PRD-v6.md)

@@ -18,7 +18,12 @@ from src.services.trans_service import TransactionService
 from src.services.report_service import ReportService
 from src.services.backup_service import backup_database
 from src.db.profile_repo import get_active_profile
-from src.services.sync_client import SyncClient, SyncClientError
+from src.services.sync_client import (
+    AUTO_SYNC_TIMEOUT_SECONDS,
+    MANUAL_SYNC_TIMEOUT_SECONDS,
+    SyncClient,
+    SyncClientError,
+)
 from src.services.sync_service import SyncService
 from src.ui.server_dialog import ServerDialog
 from src.ui.export_dialog import ExportDialog
@@ -72,6 +77,13 @@ class MainWindow(ttk.Frame):
         self.trans_total_pages: int = 1
         self._all_item_trans: List[Dict[str, Any]] = []
 
+        # Conscious Auto-Sync coordinator state (v5)
+        self._sync_running: bool = False
+        self._sync_followup_needed: bool = False
+        self._sync_mode: str = "manual"
+        self._sync_db_lock: threading.Lock = threading.Lock()
+        self._saved_btn_states: Dict[str, str] = {}
+
         self._init_window()
         apply_custom_styles(self.parent)
         self._build_ui()
@@ -89,6 +101,8 @@ class MainWindow(ttk.Frame):
                 self.parent.iconbitmap(str(icon_file))
             except Exception:
                 pass
+
+        self.parent.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
     def _build_ui(self) -> None:
         # ----------------------------------------------------------------------
@@ -1033,32 +1047,46 @@ class MainWindow(ttk.Frame):
     # Master Item Actions (Add, Edit, Delete)
     # --------------------------------------------------------------------------
     def _on_add_item(self) -> None:
+        def _after(new_it: Dict[str, Any]) -> None:
+            self.reload_items(select_id=new_it["id"])
+            self._trigger_auto_sync_if_enabled()
+
         ItemDialog(
             parent=self.parent,
             item_service=self.item_service,
             item_type=self.active_tab,
-            on_success=lambda new_it: self.reload_items(select_id=new_it["id"]),
+            on_success=_after,
         )
 
     def _on_edit_item(self) -> None:
         if not self.selected_item:
             return
+
+        def _after(updated_it: Dict[str, Any]) -> None:
+            self.reload_items(select_id=updated_it["id"])
+            self._trigger_auto_sync_if_enabled()
+
         ItemDialog(
             parent=self.parent,
             item_service=self.item_service,
             item_type=self.active_tab,
             item_data=self.selected_item,
-            on_success=lambda updated_it: self.reload_items(select_id=updated_it["id"]),
+            on_success=_after,
         )
 
     def _on_delete_item(self) -> None:
         if not self.selected_item_id:
             return
+
+        def _after() -> None:
+            self.reload_items()
+            self._trigger_auto_sync_if_enabled()
+
         confirm_delete_item(
             parent=self.parent,
             item_service=self.item_service,
             item_id=self.selected_item_id,
-            on_deleted=lambda: self.reload_items(),
+            on_deleted=_after,
         )
 
     # --------------------------------------------------------------------------
@@ -1120,6 +1148,7 @@ class MainWindow(ttk.Frame):
             text=f"Berhasil mencatat {len(created_ids)} transaksi massal.",
             foreground="#2E7D32",
         )
+        self._trigger_auto_sync_if_enabled()
 
     def _on_edit_trans(self) -> None:
         selected = self.trans_tree.selection()
@@ -1184,6 +1213,7 @@ class MainWindow(ttk.Frame):
         current_id = self.selected_item_id
         self.reload_items(select_id=current_id)
         self._update_sync_status_label()
+        self._trigger_auto_sync_if_enabled()
 
     # --------------------------------------------------------------------------
     # Bottom System Bar Actions
@@ -1330,6 +1360,69 @@ class MainWindow(ttk.Frame):
         conn = self.item_service._get_conn()
         ServerDialog(self.parent, conn, on_profile_changed=self._update_sync_status_label)
 
+    def _on_window_close(self) -> None:
+        if self._sync_running:
+            messagebox.showwarning(
+                "Sinkronisasi Berjalan",
+                "Sinkronisasi sedang berjalan. Mohon tunggu hingga selesai.",
+                parent=self.parent,
+            )
+            return
+        self.parent.destroy()
+
+    def _set_sync_ui_locked(self, locked: bool) -> None:
+        btn_names = (
+            "btn_sync",
+            "add_item_btn",
+            "edit_item_btn",
+            "del_item_btn",
+            "btn_in",
+            "btn_out",
+            "btn_bulk_in",
+            "btn_bulk_out",
+            "edit_trans_btn",
+            "del_trans_btn",
+        )
+        if locked:
+            self._saved_btn_states = {}
+            for name in btn_names:
+                btn = getattr(self, name, None)
+                if btn is not None:
+                    try:
+                        self._saved_btn_states[name] = str(btn.cget("state"))
+                        btn.config(state="disabled")
+                    except tk.TclError:
+                        pass
+        else:
+            for name in btn_names:
+                btn = getattr(self, name, None)
+                if btn is not None:
+                    prev_state = self._saved_btn_states.get(name, "normal")
+                    try:
+                        btn.config(state=prev_state)
+                    except tk.TclError:
+                        pass
+            self._saved_btn_states = {}
+
+    def _get_pending_total(self) -> int:
+        conn = self.item_service._get_conn()
+        pending_items = conn.execute(
+            "SELECT COUNT(*) FROM items WHERE sync_status = 'pending'"
+        ).fetchone()[0]
+        pending_trans = conn.execute(
+            "SELECT COUNT(*) FROM transactions WHERE sync_status = 'pending'"
+        ).fetchone()[0]
+        return int(pending_items) + int(pending_trans)
+
+    def _trigger_auto_sync_if_enabled(self) -> None:
+        conn = self.item_service._get_conn()
+        profile = get_active_profile(conn)
+        if not profile or not profile.get("access_token"):
+            return
+        if not bool(profile.get("auto_sync_on_save", 0)):
+            return
+        self._start_sync(mode="auto")
+
     def _on_sync_click(self) -> None:
         conn = self.item_service._get_conn()
         profile = get_active_profile(conn)
@@ -1340,46 +1433,94 @@ class MainWindow(ttk.Frame):
                 parent=self.parent,
             )
             return
+        self._start_sync(mode="manual")
 
-        self.btn_sync.config(state="disabled")
+    def _start_sync(self, mode: str = "manual") -> None:
+        if self._sync_running:
+            self._sync_followup_needed = True
+            return
+
+        conn = self.item_service._get_conn()
+        profile = get_active_profile(conn)
+        if not profile or not profile.get("access_token"):
+            return
+
+        self._sync_running = True
+        self._sync_followup_needed = False
+        self._sync_mode = mode
+        timeout = AUTO_SYNC_TIMEOUT_SECONDS if mode == "auto" else MANUAL_SYNC_TIMEOUT_SECONDS
+
+        self._set_sync_ui_locked(True)
         self.sync_progress["value"] = 0
+        if mode == "auto":
+            self.status_lbl.config(text="Menyimpan & menyinkronkan...")
 
         def _worker() -> None:
             client = SyncClient(
                 profile["address"],
                 profile["address_key"],
                 access_token=profile["access_token"],
+                timeout=timeout,
             )
-            svc = SyncService(conn, client, profile["id"])
+            svc = SyncService(conn, client, profile["id"], db_lock=self._sync_db_lock)
             try:
                 res = svc.sync(
                     progress_callback=lambda pct, msg: self.parent.after(
                         0, lambda p=pct, m=msg: self._on_sync_progress(p, m)
                     )
                 )
-                self.parent.after(0, lambda: self._on_sync_done(res))
-            except (SyncClientError, Exception) as exc:
-                self.parent.after(0, lambda err=str(exc): self._on_sync_error(err))
+                self.parent.after(0, lambda r=res: self._on_sync_done(r))
+            except SyncClientError as exc:
+                self.parent.after(0, lambda err=str(exc), code=exc.code: self._on_sync_error(err, code))
+            except Exception as exc:
+                self.parent.after(0, lambda err=str(exc): self._on_sync_error(err, "error"))
 
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_sync_progress(self, pct: int, msg: str) -> None:
         self.sync_progress["value"] = pct
-        self.status_lbl.config(text=msg)
+        prefix = "Menyimpan & menyinkronkan... " if self._sync_mode == "auto" else ""
+        self.status_lbl.config(text=f"{prefix}{msg}")
 
     def _on_sync_done(self, res: Any) -> None:
-        self.btn_sync.config(state="normal")
+        finished_mode = self._sync_mode
+        followup = self._sync_followup_needed
+        self._sync_running = False
+        self._sync_followup_needed = False
+        self._set_sync_ui_locked(False)
         self.sync_progress["value"] = 100
         self._update_sync_status_label()
         self._load_items()
-        messagebox.showinfo(
-            "Sinkronisasi Selesai",
-            f"Push: {res.pushed_items} barang, {res.pushed_transactions} transaksi\n"
-            f"Pull: {res.pulled_items} barang, {res.pulled_transactions} transaksi",
-            parent=self.parent,
-        )
 
-    def _on_sync_error(self, err: str) -> None:
-        self.btn_sync.config(state="normal")
+        if finished_mode == "manual":
+            messagebox.showinfo(
+                "Sinkronisasi Selesai",
+                f"Push: {res.pushed_items} barang, {res.pushed_transactions} transaksi\n"
+                f"Pull: {res.pulled_items} barang, {res.pulled_transactions} transaksi",
+                parent=self.parent,
+            )
+
+        if followup:
+            self._start_sync(mode="auto")
+
+    def _on_sync_error(self, err: str, code: str = "error") -> None:
+        finished_mode = self._sync_mode
+        self._sync_running = False
+        self._sync_followup_needed = False
+        self._set_sync_ui_locked(False)
+
+        if finished_mode == "auto":
+            pending_total = self._get_pending_total()
+            if code == "auth":
+                self.status_lbl.config(
+                    text=f"Sesi berakhir/ditolak. Login ulang di Koneksi Server • Pending: {pending_total}"
+                )
+            else:
+                self.status_lbl.config(
+                    text=f"Tersimpan lokal (offline/gagal sync) • Pending: {pending_total}"
+                )
+            self.btn_sync.config(text="🔄•" if pending_total > 0 else "🔄")
+            return
+
         self._update_sync_status_label()
         messagebox.showerror("Sinkronisasi Gagal", err, parent=self.parent)

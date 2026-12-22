@@ -26,6 +26,7 @@ def create_profile(
     username: str,
     access_token: Optional[str] = None,
     is_active: bool = False,
+    auto_sync_on_save: bool = False,
 ) -> int:
     """Insert a new server profile and return its generated ID."""
     clean_name = _require_non_empty(profile_name, "Profile name")
@@ -43,9 +44,9 @@ def create_profile(
             """
             INSERT INTO server_profiles (
                 profile_name, address, address_key, warehouse, warehouse_key,
-                username, access_token, is_active, updated_at
+                username, access_token, is_active, auto_sync_on_save, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 clean_name,
@@ -56,6 +57,7 @@ def create_profile(
                 clean_user,
                 access_token,
                 1 if is_active else 0,
+                1 if auto_sync_on_save else 0,
                 now_utc,
             ),
         )
@@ -71,6 +73,7 @@ def update_profile(
     warehouse: str,
     warehouse_key: str,
     username: str,
+    auto_sync_on_save: Optional[bool] = None,
 ) -> bool:
     """Update an existing server profile's connection fields."""
     clean_name = _require_non_empty(profile_name, "Profile name")
@@ -81,24 +84,47 @@ def update_profile(
     clean_user = _require_non_empty(username, "Username")
     now_utc = _now_utc()
 
+    fields = [
+        "profile_name = ?",
+        "address = ?",
+        "address_key = ?",
+        "warehouse = ?",
+        "warehouse_key = ?",
+        "username = ?",
+        "updated_at = ?",
+    ]
+    params: List[Any] = [
+        clean_name,
+        clean_addr,
+        clean_addr_key,
+        clean_wh,
+        clean_wh_key,
+        clean_user,
+        now_utc,
+    ]
+    if auto_sync_on_save is not None:
+        fields.append("auto_sync_on_save = ?")
+        params.append(1 if auto_sync_on_save else 0)
+    params.append(profile_id)
+
     with conn:
         cursor = conn.execute(
-            """
-            UPDATE server_profiles
-            SET profile_name = ?, address = ?, address_key = ?, warehouse = ?,
-                warehouse_key = ?, username = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                clean_name,
-                clean_addr,
-                clean_addr_key,
-                clean_wh,
-                clean_wh_key,
-                clean_user,
-                now_utc,
-                profile_id,
-            ),
+            f"UPDATE server_profiles SET {', '.join(fields)} WHERE id = ?",
+            tuple(params),
+        )
+    return cursor.rowcount > 0
+
+
+def update_profile_auto_sync(
+    conn: sqlite3.Connection,
+    profile_id: int,
+    enabled: bool,
+) -> bool:
+    """Persist auto_sync_on_save flag for an existing profile."""
+    with conn:
+        cursor = conn.execute(
+            "UPDATE server_profiles SET auto_sync_on_save = ?, updated_at = ? WHERE id = ?",
+            (1 if enabled else 0, _now_utc(), profile_id),
         )
     return cursor.rowcount > 0
 

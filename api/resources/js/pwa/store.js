@@ -1,4 +1,4 @@
-import { getAll, putMany } from './db.js';
+import { commitAtomic, getAll, getByIndex } from './db.js';
 
 export function newUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -75,10 +75,10 @@ export async function getItemByUuid(uuid) {
   const item = items.find((it) => it.uuid === uuid && !it.deleted_at);
   if (!item) return null;
 
-  const transactions = await getAll('transactions');
+  const transactions = await getByIndex('transactions', 'item_uuid', uuid);
   let balance = 0;
   for (const tr of transactions) {
-    if (!tr.deleted_at && tr.item_uuid === uuid) {
+    if (!tr.deleted_at) {
       balance += (Number(tr.in_qty) || 0) - (Number(tr.out_qty) || 0);
     }
   }
@@ -119,14 +119,13 @@ export async function softDeleteItem(uuid) {
     .filter((tr) => tr.item_uuid === uuid && !tr.deleted_at)
     .map((tr) => ({ ...tr, deleted_at: now, updated_at: now, is_dirty: 1 }));
 
-  await putMany('items', dirtyItems);
-  await putMany('transactions', dirtyTrans);
+  await commitAtomic({ items: dirtyItems, transactions: dirtyTrans });
 }
 
 export async function getItemTransactionsWithBalance(itemUuid) {
-  const transactions = await getAll('transactions');
+  const transactions = await getByIndex('transactions', 'item_uuid', itemUuid);
   const active = transactions
-    .filter((tr) => !tr.deleted_at && tr.item_uuid === itemUuid)
+    .filter((tr) => !tr.deleted_at)
     .sort((a, b) => {
       const dateCmp = (a.date || '').localeCompare(b.date || '');
       if (dateCmp !== 0) return dateCmp;
@@ -172,12 +171,13 @@ export async function saveTransaction(payload, existingUuid = null) {
     is_dirty: 1,
   };
 
-  await putMany('transactions', [record]);
-
+  const itemsToUpdate = [];
   // Aturan v3: hanya transaksi Masuk baru yang memperbarui items.latest_price
   if (!existing && inQty > 0 && item.type === 'RAW_MATERIAL' && unitPrice > 0 && unitPrice !== Number(item.latest_price || 0)) {
-    await putMany('items', [{ ...item, latest_price: unitPrice, updated_at: now, is_dirty: 1 }]);
+    itemsToUpdate.push({ ...item, latest_price: unitPrice, updated_at: now, is_dirty: 1 });
   }
+
+  await commitAtomic({ transactions: [record], items: itemsToUpdate });
 
   return record;
 }
@@ -223,12 +223,10 @@ export async function saveBulkTransactions(rows) {
     }
   }
 
-  if (transToSave.length > 0) {
-    await putMany('transactions', transToSave);
-  }
-  if (itemsToUpdate.size > 0) {
-    await putMany('items', Array.from(itemsToUpdate.values()));
-  }
+  await commitAtomic({
+    transactions: transToSave,
+    items: Array.from(itemsToUpdate.values()),
+  });
 
   return transToSave.length;
 }

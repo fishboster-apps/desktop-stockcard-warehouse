@@ -1,5 +1,5 @@
 import { getActiveItemsWithBalance, saveBulkTransactions } from '../store.js';
-import { showToast, updateConnectionAndGate } from '../sync.js';
+import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
 
 function esc(str) {
   return String(str ?? '')
@@ -331,12 +331,18 @@ export async function renderBulkView(container, { state }) {
     });
   });
 
-  container.querySelector('#btn-add-row').addEventListener('click', () => {
+  const btnAddRow = container.querySelector('#btn-add-row');
+  const btnSaveBulk = container.querySelector('#btn-save-bulk');
+  let isSubmitting = false;
+
+  btnAddRow.addEventListener('click', () => {
+    if (isSubmitting || window.__pwaIsSyncing) return;
     state.bulkRows.push(createEmptyRow());
     renderBulkView(container, { state });
   });
 
-  container.querySelector('#btn-save-bulk').addEventListener('click', async () => {
+  btnSaveBulk.addEventListener('click', async () => {
+    if (isSubmitting || window.__pwaIsSyncing) return;
     if (window.__pwaSyncLocked) {
       showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
       return;
@@ -378,13 +384,59 @@ export async function renderBulkView(container, { state }) {
         : 0,
     }));
 
-    const savedCount = await saveBulkTransactions(validRows);
-    state.bulkRows = [createEmptyRow()];
-    state.bulkDesc = '';
-    state.bulkDist = '';
-    state.bulkShowAdv = false;
-    await updateConnectionAndGate();
-    showToast(`${savedCount} transaksi disimpan`);
+    isSubmitting = true;
+    btnSaveBulk.disabled = true;
+    btnAddRow.disabled = true;
+    btnSaveBulk.textContent = 'Menyimpan...';
+
+    let savedCount = 0;
+    let saveOutcome = null;
+    try {
+      saveOutcome = await runSaveWithOptionalSync(
+        async () => {
+          savedCount = await saveBulkTransactions(validRows);
+          state.bulkRows = [createEmptyRow()];
+          state.bulkDesc = '';
+          state.bulkDist = '';
+          state.bulkShowAdv = false;
+          return savedCount;
+        },
+        {
+          onSyncStart: () => {
+            btnSaveBulk.disabled = true;
+            btnAddRow.disabled = true;
+            btnSaveBulk.textContent = 'Menyimpan & sinkron...';
+          },
+          onSyncEnd: () => {
+            updateSaveLabel();
+            const locked = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+            btnSaveBulk.disabled = locked;
+            btnAddRow.disabled = locked;
+          },
+        }
+      );
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan transaksi massal');
+      updateSaveLabel();
+      const locked = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+      btnSaveBulk.disabled = locked;
+      btnAddRow.disabled = locked;
+      return;
+    } finally {
+      isSubmitting = false;
+    }
+
+    if (saveOutcome?.offline) {
+      showToast(`${savedCount} transaksi tersimpan lokal (offline)`);
+    } else if (saveOutcome && !saveOutcome.synced && !saveOutcome.queued && saveOutcome.error?.code !== 'auth') {
+      if (saveOutcome.error?.code === 'validation') {
+        showToast(`${savedCount} transaksi tersimpan lokal. ${saveOutcome.error.message}`);
+      } else {
+        showToast(`${savedCount} transaksi tersimpan lokal. Gagal kirim ke server`);
+      }
+    }
+
+    if (saveOutcome?.error?.code === 'auth') return;
     renderBulkView(container, { state });
   });
 

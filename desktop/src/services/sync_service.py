@@ -1,14 +1,30 @@
 """Offline-first synchronization engine between local SQLite and Laravel API."""
 
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from src.db.profile_repo import get_profile_by_id, update_profile_sync_state
 from src.services.sync_client import SyncClient
 
 ProgressCallback = Callable[[int, str], None]
+SINCE_OVERLAP_SECONDS = 2
+
+
+def shift_since_back(iso_str: Optional[str], seconds: int = SINCE_OVERLAP_SECONDS) -> Optional[str]:
+    """Shift an ISO-8601 timestamp backwards to avoid missing same-second server updates."""
+    if not iso_str:
+        return None
+    try:
+        parsed = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return (parsed - timedelta(seconds=seconds)).astimezone(timezone.utc).isoformat()
+    except ValueError:
+        return iso_str
 
 
 @dataclass
@@ -29,11 +45,13 @@ class SyncService:
         client: SyncClient,
         profile_id: int,
         batch_size: int = 100,
+        db_lock: Optional[threading.Lock] = None,
     ) -> None:
         self.conn = conn
         self.client = client
         self.profile_id = profile_id
         self.batch_size = max(1, min(batch_size, 100))
+        self.db_lock = db_lock or threading.Lock()
 
     def sync(self, progress_callback: Optional[ProgressCallback] = None) -> SyncResult:
         """Execute full Push -> Pull sync and return summary counts."""
@@ -75,11 +93,13 @@ class SyncService:
         else:
             self._report(progress_callback, 50, "Mengambil pembaruan dari server...")
 
-        # 3. Pull from server
+        # 3. Pull from server (buffer all pages before atomic local apply + advancing last_sync_at)
         profile = get_profile_by_id(self.conn, self.profile_id)
-        since = profile["last_sync_at"] if profile else None
+        since = shift_since_back(profile["last_sync_at"]) if profile else None
         page = 1
-        server_time: Optional[str] = None
+        first_server_time: Optional[str] = None
+        all_server_items: List[Dict[str, Any]] = []
+        all_server_trans: List[Dict[str, Any]] = []
 
         while True:
             pull_resp = self.client.pull_page(
@@ -90,11 +110,11 @@ class SyncService:
             )
             server_items = pull_resp.get("items", [])
             server_trans = pull_resp.get("transactions", [])
-            server_time = pull_resp.get("server_time") or server_time
+            if first_server_time is None and pull_resp.get("server_time"):
+                first_server_time = pull_resp["server_time"]
 
-            applied_items, applied_trans = self._apply_pulled_batch(server_items, server_trans)
-            result.pulled_items += applied_items
-            result.pulled_transactions += applied_trans
+            all_server_items.extend(server_items)
+            all_server_trans.extend(server_trans)
 
             has_more = bool(pull_resp.get("has_more", False))
             pct = 90 if has_more else 95
@@ -103,9 +123,14 @@ class SyncService:
                 break
             page += 1
 
-        if server_time:
-            update_profile_sync_state(self.conn, self.profile_id, last_sync_at=server_time)
-            result.server_time = server_time
+        with self.db_lock:
+            applied_items, applied_trans = self._apply_pulled_batch(all_server_items, all_server_trans)
+            result.pulled_items = applied_items
+            result.pulled_transactions = applied_trans
+
+            if first_server_time:
+                update_profile_sync_state(self.conn, self.profile_id, last_sync_at=first_server_time)
+                result.server_time = first_server_time
 
         self._report(progress_callback, 100, "Sinkronisasi selesai.")
         return result

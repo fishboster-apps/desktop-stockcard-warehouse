@@ -1,5 +1,5 @@
 import { formatNumberId, getActiveItemsWithBalance, getCategories, saveItem } from '../store.js';
-import { showToast, updateConnectionAndGate } from '../sync.js';
+import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
 
 function esc(str) {
   return String(str ?? '')
@@ -105,12 +105,13 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
 
   document.body.appendChild(overlay);
   const submitBtn = overlay.querySelector('[data-requires-sync-unlocked]');
-  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked);
+  if (submitBtn) submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
 
+  let isSubmitting = false;
   const close = () => overlay.remove();
   overlay.querySelector('#sheet-close').addEventListener('click', close);
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay && !isSubmitting) close();
   });
 
   const typeSelect = overlay.querySelector('#f-type');
@@ -129,6 +130,7 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
 
   overlay.querySelector('#item-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isSubmitting || window.__pwaIsSyncing) return;
     if (window.__pwaSyncLocked) {
       showToast('Wajib sync terlebih dahulu sebelum menyimpan perubahan.');
       return;
@@ -137,22 +139,55 @@ export function openItemFormSheet({ existingItem = null, defaultType = 'FINISHED
     if (!name) return;
 
     const itemType = typeSelect.value;
-    await saveItem(
-      {
-        type: itemType,
-        code: overlay.querySelector('#f-code').value,
-        name,
-        unit: overlay.querySelector('#f-unit').value,
-        category: overlay.querySelector('#f-category').value,
-        latest_price: itemType === 'RAW_MATERIAL' ? overlay.querySelector('#f-latest-price').value : 0,
-        notes: overlay.querySelector('#f-notes').value,
-      },
-      existingItem?.uuid || null
-    );
+    const payload = {
+      type: itemType,
+      code: overlay.querySelector('#f-code').value,
+      name,
+      unit: overlay.querySelector('#f-unit').value,
+      category: overlay.querySelector('#f-category').value,
+      latest_price: itemType === 'RAW_MATERIAL' ? overlay.querySelector('#f-latest-price').value : 0,
+      notes: overlay.querySelector('#f-notes').value,
+    };
 
-    await updateConnectionAndGate();
-    showToast(isEdit ? 'Barang diperbarui' : 'Barang disimpan');
+    isSubmitting = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan...';
+    }
+
+    let saveOutcome = null;
+    try {
+      saveOutcome = await runSaveWithOptionalSync(
+        () => saveItem(payload, existingItem?.uuid || null),
+        {
+          onSyncStart: () => {
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.textContent = 'Menyimpan & sinkron...';
+            }
+          },
+          onSyncEnd: () => {
+            if (submitBtn) {
+              submitBtn.textContent = 'Simpan';
+              submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+            }
+          },
+        }
+      );
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan barang');
+      if (submitBtn) {
+        submitBtn.textContent = 'Simpan';
+        submitBtn.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+      }
+      isSubmitting = false;
+      return;
+    } finally {
+      isSubmitting = false;
+    }
+
     close();
+    if (saveOutcome?.error?.code === 'auth') return;
     if (onSaved) await onSaved();
   });
 }

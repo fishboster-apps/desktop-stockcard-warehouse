@@ -93,6 +93,9 @@ def _migrate_db(conn: sqlite3.Connection) -> None:
     # 5. Migrate v3 price columns (latest_price, unit_price, total_price)
     _ensure_price_columns(conn)
 
+    # 6. Migrate v5 profile columns (auto_sync_on_save)
+    _ensure_v5_profile_columns(conn)
+
 
 def _get_table_columns(conn: sqlite3.Connection, table_name: str) -> list[str]:
     """Return column names for the given table, or empty list if table does not exist."""
@@ -132,6 +135,14 @@ def _backup_db_before_migration(conn: sqlite3.Connection, db_path: Optional[Unio
     )
     if needs_v3:
         backup_path = target.with_suffix(".db.v2.bak")
+        if not backup_path.exists():
+            shutil.copy2(target, backup_path)
+        return
+
+    profile_cols = _get_table_columns(conn, "server_profiles")
+    needs_v5 = bool(profile_cols) and "auto_sync_on_save" not in profile_cols
+    if needs_v5:
+        backup_path = target.with_suffix(".db.v4.bak")
         if not backup_path.exists():
             shutil.copy2(target, backup_path)
 
@@ -195,6 +206,18 @@ def _ensure_price_columns(conn: sqlite3.Connection) -> None:
                 conn.execute("ALTER TABLE transactions ADD COLUMN unit_price REAL NOT NULL DEFAULT 0;")
             if "total_price" not in trans_cols:
                 conn.execute("ALTER TABLE transactions ADD COLUMN total_price REAL NOT NULL DEFAULT 0;")
+
+
+def _ensure_v5_profile_columns(conn: sqlite3.Connection) -> None:
+    """Add v5 auto_sync_on_save column (default 0) to server_profiles if missing."""
+    profile_cols = _get_table_columns(conn, "server_profiles")
+    if not profile_cols or "auto_sync_on_save" in profile_cols:
+        return
+
+    with conn:
+        conn.execute(
+            "ALTER TABLE server_profiles ADD COLUMN auto_sync_on_save INTEGER NOT NULL DEFAULT 0;"
+        )
 
 
 def init_db(

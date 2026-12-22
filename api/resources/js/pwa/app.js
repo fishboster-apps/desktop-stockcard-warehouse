@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnBannerSync = document.getElementById('btn-banner-sync');
   if (btnBannerSync) {
     btnBannerSync.addEventListener('click', async () => {
-      const ok = await syncNow();
+      const ok = await syncNow({ mode: 'manual' });
       if (ok) await renderCurrentView();
     });
   }
@@ -125,7 +125,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnTopbarSync = document.getElementById('btn-topbar-sync');
   if (btnTopbarSync) {
     btnTopbarSync.addEventListener('click', async () => {
-      const ok = await syncNow();
+      const ok = await syncNow({ mode: 'manual' });
       if (ok) await renderCurrentView();
     });
   }

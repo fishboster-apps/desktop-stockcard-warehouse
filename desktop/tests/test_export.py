@@ -103,23 +103,23 @@ def test_export_single_finished_goods_card(db_conn, tmp_path):
     assert ws.cell(row=7, column=3).value == "Produksi Batch 1"
     assert ws.cell(row=7, column=4).value == "Pabrik Utama"
     assert ws.cell(row=7, column=6).value == 50.0
-    assert ws.cell(row=7, column=8).value == 150.0
+    assert ws.cell(row=7, column=8).value == "=H6+F7-G7"
 
     assert ws.cell(row=8, column=3).value == "Kirim Toko A"
     assert ws.cell(row=8, column=4).value == "Toko A Cabang"
     assert ws.cell(row=8, column=7).value == 30.0
-    assert ws.cell(row=8, column=8).value == 120.0
+    assert ws.cell(row=8, column=8).value == "=H7+F8-G8"
 
     assert ws.cell(row=9, column=3).value == "Kirim Toko B"
     assert ws.cell(row=9, column=4).value == "Toko B Pusat"
     assert ws.cell(row=9, column=7).value == 20.0
-    assert ws.cell(row=9, column=8).value == 100.0
+    assert ws.cell(row=9, column=8).value == "=H8+F9-G9"
 
     # Verify Total Row (Row 10)
     assert ws.cell(row=10, column=1).value == "Total Masuk & Keluar :"
     assert ws.cell(row=10, column=6).value == "=SUM(F7:F9)"
     assert ws.cell(row=10, column=7).value == "=SUM(G7:G9)"
-    assert ws.cell(row=10, column=8).value == 100.0
+    assert ws.cell(row=10, column=8).value == "=H6+F10-G10"
 
 
 def test_export_single_raw_material_card(db_conn, tmp_path):
@@ -148,12 +148,12 @@ def test_export_single_raw_material_card(db_conn, tmp_path):
     # Transaction row 7
     assert ws.cell(row=7, column=4).value == "Des 2027"
     assert ws.cell(row=7, column=6).value == 200.0
-    assert ws.cell(row=7, column=8).value == 200.0
+    assert ws.cell(row=7, column=8).value == "=H6+F7-G7"
 
     # Total Row (Row 9)
     assert ws.cell(row=9, column=6).value == "=SUM(F7:F8)"
     assert ws.cell(row=9, column=7).value == "=SUM(G7:G8)"
-    assert ws.cell(row=9, column=8).value == 155.0
+    assert ws.cell(row=9, column=8).value == "=H6+F9-G9"
 
 
 def test_export_multiple_cards(db_conn, tmp_path):
@@ -415,7 +415,7 @@ def test_annual_export_with_split_monthly(db_conn, tmp_path):
     assert ws.cell(row=10, column=1).value == "Subtotal Januari :"
     assert ws.cell(row=10, column=6).value == "=SUM(F8:F9)"
     assert ws.cell(row=10, column=7).value == "=SUM(G8:G9)"
-    assert ws.cell(row=10, column=8).value == 40.0  # Ending balance of Jan
+    assert ws.cell(row=10, column=8).value == "=H7+F10-G10"  # Ending balance of Jan
 
     # Row 11: March Section Banner
     assert ws.cell(row=11, column=1).value == "--- BULAN MARET 2026 ---"
@@ -433,7 +433,7 @@ def test_annual_export_with_split_monthly(db_conn, tmp_path):
     assert ws.cell(row=15, column=1).value == "Subtotal Maret :"
     assert ws.cell(row=15, column=6).value == "=SUM(F13:F14)"
     assert ws.cell(row=15, column=7).value == "=SUM(G13:G14)"
-    assert ws.cell(row=15, column=8).value == 65.0
+    assert ws.cell(row=15, column=8).value == "=H12+F15-G15"
 
     # Row 16: Annual Grand Total Row
     assert ws.cell(row=16, column=1).value == "Total Masuk & Keluar (Setahun) :"
@@ -492,7 +492,7 @@ def test_export_custom_date_range_without_keyword(db_conn, tmp_path):
     # Total row (Row 10)
     assert ws.cell(row=10, column=6).value == "=SUM(F7:F9)"
     assert ws.cell(row=10, column=7).value == "=SUM(G7:G9)"
-    assert ws.cell(row=10, column=8).value == 45.0
+    assert ws.cell(row=10, column=8).value == "=H6+F10-G10"
 
 
 def test_export_keyword_filter_omits_sisa_column_and_opening_balance(db_conn, tmp_path):
@@ -730,7 +730,7 @@ def test_export_custom_range_split_monthly_multi_month(db_conn, tmp_path):
     assert ws.cell(row=10, column=1).value == "Subtotal Oktober :"
     assert ws.cell(row=10, column=6).value == "=SUM(F8:F9)"
     assert ws.cell(row=10, column=7).value == "=SUM(G8:G9)"
-    assert ws.cell(row=10, column=8).value == 120.0
+    assert ws.cell(row=10, column=8).value == "=H7+F10-G10"
 
     # Row 11: November banner
     assert ws.cell(row=11, column=1).value == "--- BULAN NOVEMBER 2026 ---"
@@ -747,7 +747,7 @@ def test_export_custom_range_split_monthly_multi_month(db_conn, tmp_path):
     assert ws.cell(row=15, column=1).value == "Subtotal November :"
     assert ws.cell(row=15, column=6).value == "=SUM(F13:F14)"
     assert ws.cell(row=15, column=7).value == "=SUM(G13:G14)"
-    assert ws.cell(row=15, column=8).value == 150.0
+    assert ws.cell(row=15, column=8).value == "=H12+F15-G15"
 
     # Row 16: Grand Total Row
     assert ws.cell(row=16, column=1).value == "Total Masuk & Keluar (Seluruh Periode) :"

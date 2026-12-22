@@ -1,17 +1,150 @@
 import {
   clearAllData,
   clearDirtyFlags,
+  commitAtomic,
   getDirtyCount,
   getDirtyRecords,
   getMeta,
-  putMany,
   setMeta,
 } from './db.js';
 
 const BATCH_SIZE = 100;
+const SYNC_LOG_META_KEY = 'sync_logs';
+const MAX_SYNC_LOGS = 10;
+const SINCE_OVERLAP_SECONDS = 2;
+export const AUTO_SYNC_TIMEOUT_MS = 10000;
+export const MANUAL_SYNC_TIMEOUT_MS = 15000;
+
+let needsFollowupSync = false;
+let beforeUnloadAttached = false;
+
+function handleBeforeUnload(event) {
+  if (!window.__pwaIsSyncing) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function setBeforeUnloadGuard(active) {
+  if (typeof window === 'undefined' || !window.addEventListener) return;
+  if (active && !beforeUnloadAttached) {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    beforeUnloadAttached = true;
+  } else if (!active && beforeUnloadAttached) {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    beforeUnloadAttached = false;
+  }
+}
+
+export function shiftSinceBack(isoString, seconds = SINCE_OVERLAP_SECONDS) {
+  if (!isoString) return null;
+  const ms = Date.parse(isoString);
+  if (Number.isNaN(ms)) return isoString;
+  return new Date(ms - seconds * 1000).toISOString();
+}
+
+export async function getSyncLogs() {
+  try {
+    const logs = await getMeta(SYNC_LOG_META_KEY);
+    return Array.isArray(logs) ? logs : [];
+  } catch {
+    return [];
+  }
+}
+
+async function appendSyncLog(entry) {
+  try {
+    const current = await getSyncLogs();
+    const next = [{ at: new Date().toISOString(), ...entry }, ...current].slice(0, MAX_SYNC_LOGS);
+    await setMeta(SYNC_LOG_META_KEY, next);
+  } catch {
+    // Jangan ganggu siklus sync bila pencatatan log lokal gagal
+  }
+}
 
 function getCsrfToken() {
   return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+}
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = MANUAL_SYNC_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      const timeoutErr = new Error(`Koneksi timeout (${Math.round(timeoutMs / 1000)} detik).`);
+      timeoutErr.code = 'timeout';
+      timeoutErr.retryable = true;
+      timeoutErr.status = null;
+      throw timeoutErr;
+    }
+    const netErr = new Error('Koneksi jaringan gagal. Periksa internet Anda.');
+    netErr.code = 'network';
+    netErr.retryable = true;
+    netErr.status = null;
+    throw netErr;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractValidationMessage(data, fallback) {
+  if (data && data.errors && typeof data.errors === 'object') {
+    const firstKey = Object.keys(data.errors)[0];
+    const firstVal = firstKey ? data.errors[firstKey] : null;
+    if (Array.isArray(firstVal) && firstVal[0]) {
+      return `${firstKey}: ${firstVal[0]}`;
+    }
+  }
+  if (data && typeof data.message === 'string' && data.message.trim() !== '') {
+    return data.message.trim();
+  }
+  return fallback;
+}
+
+async function classifyHttpError(res, phaseLabel) {
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+
+  const status = res.status;
+  if (status === 401 || status === 403) {
+    const err = new Error(`Sesi tidak aktif (${status}). Silakan scan ulang QR.`);
+    err.code = 'auth';
+    err.status = status;
+    err.retryable = false;
+    return err;
+  }
+
+  if (status === 422) {
+    const detail = extractValidationMessage(body, `Data ditolak server (${phaseLabel} 422).`);
+    const err = new Error(detail);
+    err.code = 'validation';
+    err.status = status;
+    err.retryable = false;
+    return err;
+  }
+
+  if (status === 429) {
+    const err = new Error('Server sedang sibuk (429). Data lokal tetap aman.');
+    err.code = 'rate_limit';
+    err.status = status;
+    err.retryable = true;
+    return err;
+  }
+
+  const err = new Error(
+    status >= 500
+      ? `Server bermasalah (${status}). Data lokal tetap aman.`
+      : `${phaseLabel} gagal (${status}).`
+  );
+  err.code = status >= 500 ? 'server' : 'http';
+  err.status = status;
+  err.retryable = status >= 500;
+  return err;
 }
 
 export function showToast(message) {
@@ -34,7 +167,13 @@ const ICON_SHIELD_OFF = `
 `;
 
 export async function handleUnauthorized() {
-  await clearAllData();
+  const dirtyCount = await getDirtyCount();
+  const hasUnsyncedData = dirtyCount > 0;
+
+  if (!hasUnsyncedData) {
+    await clearAllData();
+  }
+
   const main = document.getElementById('view-container');
   const nav = document.querySelector('.pwa-bottom-nav');
   const banner = document.getElementById('sync-banner');
@@ -48,6 +187,10 @@ export async function handleUnauthorized() {
   if (topbarTitle) topbarTitle.textContent = 'Kartu Stok';
   if (pwaMain) pwaMain.classList.add('is-unauth');
 
+  const descHtml = hasUnsyncedData
+    ? `Ada <strong>${dirtyCount} data lokal aman</strong> belum terkirim; scan ulang QR untuk melanjutkan.`
+    : 'Sesi perangkat ini telah berakhir atau diputus dari server. Silakan pindai ulang QR Code dari Pengaturan Server di aplikasi Desktop.';
+
   if (main) {
     main.innerHTML = `
       <div class="pwa-unauth-wrap">
@@ -55,7 +198,7 @@ export async function handleUnauthorized() {
           <div class="pwa-unauth-icon">${ICON_SHIELD_OFF}</div>
           <h1 class="pwa-unauth-title" id="session-expired-title">Sesi Tidak Aktif</h1>
           <p class="pwa-unauth-text">
-            Sesi perangkat ini telah berakhir atau diputus dari server. Silakan pindai ulang QR Code dari Pengaturan Server di aplikasi Desktop.
+            ${descHtml}
           </p>
           <div class="pwa-unauth-note">
             Untuk keamanan, akses hanya dapat dibuka melalui QR Code baru dari Desktop.
@@ -93,6 +236,9 @@ export async function updateConnectionAndGate() {
     if (!isOnline) {
       chip.classList.add('is-warn');
       statusText.textContent = dirtyCount > 0 ? `Offline • Belum sync: ${dirtyCount}` : 'Offline';
+    } else if (isSyncing) {
+      chip.classList.remove('is-warn');
+      statusText.textContent = 'Sinkron...';
     } else if (dirtyCount > 0) {
       chip.classList.add('is-warn');
       statusText.textContent = `Belum sync: ${dirtyCount}`;
@@ -102,7 +248,7 @@ export async function updateConnectionAndGate() {
     }
   }
 
-  const mustSync = isOnline && dirtyCount > 0;
+  const mustSync = isOnline && dirtyCount > 0 && !isSyncing;
   window.__pwaSyncLocked = mustSync;
 
   if (banner && bannerText) {
@@ -113,98 +259,160 @@ export async function updateConnectionAndGate() {
   }
 
   document.querySelectorAll('[data-requires-sync-unlocked]').forEach((el) => {
-    el.disabled = mustSync;
+    el.disabled = mustSync || isSyncing;
   });
 
-  return { isOnline, dirtyCount, mustSync };
+  return { isOnline, dirtyCount, mustSync, isSyncing };
 }
 
-export async function syncNow() {
-  if (window.__pwaIsSyncing) return false;
-  if (!navigator.onLine) {
-    showToast('Sedang offline. Hubungkan internet untuk sync.');
-    return false;
-  }
-
-  window.__pwaIsSyncing = true;
-  const btnBanner = document.getElementById('btn-banner-sync');
-  const btnTopbar = document.getElementById('btn-topbar-sync');
-  if (btnBanner) btnBanner.disabled = true;
-  if (btnTopbar) {
-    btnTopbar.disabled = true;
-    btnTopbar.classList.add('is-syncing');
-  }
+async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
+  const timeoutMs = mode === 'auto' ? AUTO_SYNC_TIMEOUT_MS : MANUAL_SYNC_TIMEOUT_MS;
+  let pushedCount = 0;
+  let pulledCount = 0;
 
   try {
     const dirtyItems = await getDirtyRecords('items');
     const dirtyTrans = await getDirtyRecords('transactions');
 
-    // Push in batches of max 100
-    for (let i = 0; i < Math.max(dirtyItems.length, dirtyTrans.length); i += BATCH_SIZE) {
+    // 1. Push seluruh batch ITEMS terlebih dulu (menghindari error FK transaksi baru)
+    for (let i = 0; i < dirtyItems.length; i += BATCH_SIZE) {
       const itemBatch = dirtyItems.slice(i, i + BATCH_SIZE).map(({ is_dirty, ...rest }) => rest);
-      const transBatch = dirtyTrans.slice(i, i + BATCH_SIZE).map(({ is_dirty, ...rest }) => rest);
+      if (itemBatch.length === 0) break;
 
-      if (itemBatch.length === 0 && transBatch.length === 0) break;
-
-      const pushRes = await fetch('/web-api/sync/push', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-CSRF-TOKEN': getCsrfToken(),
+      onStatus?.('Menyinkronkan barang...');
+      const pushRes = await fetchWithTimeout(
+        '/web-api/sync/push',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken(),
+          },
+          body: JSON.stringify({ items: itemBatch, transactions: [] }),
         },
-        body: JSON.stringify({ items: itemBatch, transactions: transBatch }),
-      });
+        timeoutMs
+      );
 
-      if (pushRes.status === 401) {
+      if (pushRes.status === 401 || pushRes.status === 403) {
+        const authErr = await classifyHttpError(pushRes, 'Push');
+        await appendSyncLog({
+          mode,
+          pushed: pushedCount,
+          pulled: 0,
+          status: 'error',
+          code: pushRes.status,
+          message: authErr.message,
+        });
         await handleUnauthorized();
-        return false;
+        return { ok: false, abortFollowup: true, error: authErr };
       }
 
       if (!pushRes.ok) {
-        throw new Error(`Push gagal (${pushRes.status})`);
+        throw await classifyHttpError(pushRes, 'Push');
       }
 
       const pushData = await pushRes.json();
       const syncedItemUuids = Array.isArray(pushData.synced_item_uuids) ? pushData.synced_item_uuids : [];
+      await clearDirtyFlags('items', syncedItemUuids);
+      pushedCount += syncedItemUuids.length;
+    }
+
+    // 2. Push seluruh batch TRANSACTIONS setelah semua ITEMS selesai
+    for (let i = 0; i < dirtyTrans.length; i += BATCH_SIZE) {
+      const transBatch = dirtyTrans.slice(i, i + BATCH_SIZE).map(({ is_dirty, ...rest }) => rest);
+      if (transBatch.length === 0) break;
+
+      onStatus?.('Menyinkronkan transaksi...');
+      const pushRes = await fetchWithTimeout(
+        '/web-api/sync/push',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-CSRF-TOKEN': getCsrfToken(),
+          },
+          body: JSON.stringify({ items: [], transactions: transBatch }),
+        },
+        timeoutMs
+      );
+
+      if (pushRes.status === 401 || pushRes.status === 403) {
+        const authErr = await classifyHttpError(pushRes, 'Push');
+        await appendSyncLog({
+          mode,
+          pushed: pushedCount,
+          pulled: 0,
+          status: 'error',
+          code: pushRes.status,
+          message: authErr.message,
+        });
+        await handleUnauthorized();
+        return { ok: false, abortFollowup: true, error: authErr };
+      }
+
+      if (!pushRes.ok) {
+        throw await classifyHttpError(pushRes, 'Push');
+      }
+
+      const pushData = await pushRes.json();
       const syncedTransUuids = Array.isArray(pushData.synced_transaction_uuids)
         ? pushData.synced_transaction_uuids
         : [];
-      await clearDirtyFlags('items', syncedItemUuids);
       await clearDirtyFlags('transactions', syncedTransUuids);
+      pushedCount += syncedTransUuids.length;
     }
 
-    // Pull updates across all pages before advancing last_sync_at
+    // 3. Pull seluruh halaman (overlap window 2 detik) ke buffer memori dulu
     const lastSyncAt = await getMeta('last_sync_at');
+    const pullSince = shiftSinceBack(lastSyncAt, SINCE_OVERLAP_SECONDS);
     let itemsPage = 1;
     let transactionsPage = 1;
     let firstServerTime = null;
     let hasMore = true;
+    const allPulledItems = [];
+    const allPulledTrans = [];
 
     while (hasMore) {
+      onStatus?.('Mengambil pembaruan...');
       const params = new URLSearchParams({
         items_page: String(itemsPage),
         transactions_page: String(transactionsPage),
         per_page: String(BATCH_SIZE),
       });
-      if (lastSyncAt) {
-        params.set('since', lastSyncAt);
+      if (pullSince) {
+        params.set('since', pullSince);
       }
 
-      const pullRes = await fetch(`/web-api/sync/pull?${params.toString()}`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-      });
+      const pullRes = await fetchWithTimeout(
+        `/web-api/sync/pull?${params.toString()}`,
+        {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        },
+        timeoutMs
+      );
 
-      if (pullRes.status === 401) {
+      if (pullRes.status === 401 || pullRes.status === 403) {
+        const authErr = await classifyHttpError(pullRes, 'Pull');
+        await appendSyncLog({
+          mode,
+          pushed: pushedCount,
+          pulled: 0,
+          status: 'error',
+          code: pullRes.status,
+          message: authErr.message,
+        });
         await handleUnauthorized();
-        return false;
+        return { ok: false, abortFollowup: true, error: authErr };
       }
 
       if (!pullRes.ok) {
-        throw new Error(`Pull gagal (${pullRes.status})`);
+        throw await classifyHttpError(pullRes, 'Pull');
       }
 
       const pullData = await pullRes.json();
@@ -215,8 +423,8 @@ export async function syncNow() {
       const pulledItems = (pullData.items || []).map((it) => ({ ...it, is_dirty: 0 }));
       const pulledTrans = (pullData.transactions || []).map((tr) => ({ ...tr, is_dirty: 0 }));
 
-      await putMany('items', pulledItems);
-      await putMany('transactions', pulledTrans);
+      allPulledItems.push(...pulledItems);
+      allPulledTrans.push(...pulledTrans);
 
       hasMore = Boolean(pullData.has_more);
       if (hasMore) {
@@ -225,18 +433,105 @@ export async function syncNow() {
       }
     }
 
-    if (firstServerTime) {
-      await setMeta('last_sync_at', firstServerTime);
+    // 4. Commit seluruh hasil pull + last_sync_at dalam 1 transaksi atomik lokal
+    pulledCount = allPulledItems.length + allPulledTrans.length;
+    const metaUpdates = firstServerTime ? [{ key: 'last_sync_at', value: firstServerTime }] : [];
+    await commitAtomic({
+      items: allPulledItems,
+      transactions: allPulledTrans,
+      meta: metaUpdates,
+    });
+
+    await appendSyncLog({
+      mode,
+      pushed: pushedCount,
+      pulled: pulledCount,
+      status: 'ok',
+      code: 200,
+      message: 'OK',
+    });
+
+    return { ok: true, abortFollowup: false, pushed: pushedCount, pulled: pulledCount };
+  } catch (err) {
+    const code = err?.code || err?.status || 'error';
+    const message = err?.message || 'Gagal melakukan sinkronisasi';
+    await appendSyncLog({
+      mode,
+      pushed: pushedCount,
+      pulled: pulledCount,
+      status: 'error',
+      code,
+      message,
+    });
+    const abortFollowup = code === 'auth' || code === 'rate_limit' || code === 'validation';
+    return { ok: false, abortFollowup, error: err };
+  }
+}
+
+export async function syncNowDetailed({ mode = 'manual', onStatus = null, silentToast = false } = {}) {
+  if (window.__pwaIsSyncing) {
+    needsFollowupSync = true;
+    return { ok: false, queued: true };
+  }
+
+  if (!navigator.onLine) {
+    await appendSyncLog({
+      mode,
+      pushed: 0,
+      pulled: 0,
+      status: 'offline',
+      code: 'offline',
+      message: 'Offline',
+    });
+    if (!silentToast) {
+      showToast('Sedang offline. Hubungkan internet untuk sync.');
+    }
+    return { ok: false, offline: true };
+  }
+
+  window.__pwaIsSyncing = true;
+  needsFollowupSync = false;
+  setBeforeUnloadGuard(true);
+
+  const btnBanner = document.getElementById('btn-banner-sync');
+  const btnTopbar = document.getElementById('btn-topbar-sync');
+  if (btnBanner) btnBanner.disabled = true;
+  if (btnTopbar) {
+    btnTopbar.disabled = true;
+    btnTopbar.classList.add('is-syncing');
+  }
+  await updateConnectionAndGate();
+
+  let lastResult = { ok: false, abortFollowup: false };
+  try {
+    let currentMode = mode;
+    let keepRunning = true;
+
+    while (keepRunning) {
+      lastResult = await runSingleSyncCycle({ mode: currentMode, onStatus });
+      if (needsFollowupSync && !lastResult.abortFollowup && navigator.onLine) {
+        needsFollowupSync = false;
+        currentMode = 'auto';
+        keepRunning = true;
+      } else {
+        needsFollowupSync = false;
+        keepRunning = false;
+      }
     }
 
-    await updateConnectionAndGate();
-    showToast('Sinkronisasi selesai');
-    return true;
-  } catch (err) {
-    showToast(err.message || 'Gagal melakukan sinkronisasi');
-    return false;
+    if (!silentToast) {
+      if (lastResult.ok) {
+        showToast('Sinkronisasi selesai');
+      } else if (lastResult.error?.code !== 'auth') {
+        showToast(lastResult.error?.message || 'Gagal melakukan sinkronisasi');
+      }
+    }
+
+    return lastResult;
   } finally {
     window.__pwaIsSyncing = false;
+    needsFollowupSync = false;
+    setBeforeUnloadGuard(false);
     if (btnBanner) btnBanner.disabled = false;
     if (btnTopbar) {
       btnTopbar.classList.remove('is-syncing');
@@ -244,4 +539,47 @@ export async function syncNow() {
     }
     await updateConnectionAndGate();
   }
+}
+
+export async function syncNow(options = {}) {
+  const res = await syncNowDetailed(options);
+  return Boolean(res.ok);
+}
+
+export async function runSaveWithOptionalSync(saveFn, { onSyncStart = null, onSyncEnd = null, onStatus = null } = {}) {
+  const result = await saveFn();
+
+  if (!navigator.onLine) {
+    await updateConnectionAndGate();
+    showToast('Tersimpan lokal (offline)');
+    return { saved: true, synced: false, offline: true, result };
+  }
+
+  onSyncStart?.();
+  let syncRes;
+  try {
+    syncRes = await syncNowDetailed({ mode: 'auto', onStatus, silentToast: true });
+  } finally {
+    onSyncEnd?.();
+  }
+
+  if (syncRes.ok) {
+    showToast('Tersimpan & tersinkron');
+    return { saved: true, synced: true, offline: false, result };
+  }
+
+  if (syncRes.queued) {
+    return { saved: true, synced: false, queued: true, offline: false, result };
+  }
+
+  if (syncRes.error?.code === 'auth') {
+    return { saved: true, synced: false, offline: false, error: syncRes.error, result };
+  }
+
+  if (syncRes.error?.code === 'validation') {
+    showToast(`Tersimpan lokal. ${syncRes.error.message}`);
+  } else {
+    showToast('Tersimpan lokal. Gagal kirim ke server');
+  }
+  return { saved: true, synced: false, offline: false, error: syncRes.error, result };
 }

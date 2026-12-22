@@ -15,6 +15,7 @@ from src.db.profile_repo import (
     list_profiles,
     set_active_profile,
     update_profile,
+    update_profile_auto_sync,
     update_profile_sync_state,
 )
 from src.services.sync_client import SyncClient, SyncClientError
@@ -36,7 +37,7 @@ class ServerDialog(tk.Toplevel):
         self.selected_profile_id: Optional[int] = None
 
         self.title("Pengaturan Koneksi Server")
-        self.geometry("740x460")
+        self.geometry("740x490")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -48,6 +49,7 @@ class ServerDialog(tk.Toplevel):
         self.var_warehouse_key = tk.StringVar()
         self.var_username = tk.StringVar()
         self.var_password = tk.StringVar()
+        self.var_auto_sync = tk.BooleanVar(value=False)
 
         self._build_ui()
         self._load_profiles()
@@ -116,6 +118,15 @@ class ServerDialog(tk.Toplevel):
             ],
         )
 
+        # Auto-Sync Option (v5)
+        self.chk_auto_sync = ttk.Checkbutton(
+            right,
+            text="Auto-Sync saat simpan (Push + Pull)",
+            variable=self.var_auto_sync,
+            command=self._on_toggle_auto_sync,
+        )
+        self.chk_auto_sync.pack(anchor="w", pady=(0, 8))
+
         # Auth Action Buttons
         btn_frame = ttk.Frame(right)
         btn_frame.pack(fill="x")
@@ -161,6 +172,7 @@ class ServerDialog(tk.Toplevel):
         self.var_warehouse_key.set(p["warehouse_key"])
         self.var_username.set(p["username"])
         self.var_password.set("")
+        self.var_auto_sync.set(bool(p.get("auto_sync_on_save", 0)))
         self._update_warehouse_tools_state()
 
     def _on_select_profile(self, event=None) -> None:
@@ -172,6 +184,7 @@ class ServerDialog(tk.Toplevel):
     def _on_new_profile(self) -> None:
         self.selected_profile_id = None
         self.profile_list.selection_clear(0, tk.END)
+        self.var_auto_sync.set(False)
         self._update_warehouse_tools_state()
         for var in (
             self.var_profile_name,
@@ -219,11 +232,33 @@ class ServerDialog(tk.Toplevel):
             return
 
         token = res.get("access_token")
+        auto_sync_val = bool(self.var_auto_sync.get())
         if self.selected_profile_id is None:
-            pid = create_profile(self.conn, name, addr, addr_key, wh, wh_key, user, access_token=token, is_active=True)
+            pid = create_profile(
+                self.conn,
+                name,
+                addr,
+                addr_key,
+                wh,
+                wh_key,
+                user,
+                access_token=token,
+                is_active=True,
+                auto_sync_on_save=auto_sync_val,
+            )
         else:
             pid = self.selected_profile_id
-            update_profile(self.conn, pid, name, addr, addr_key, wh, wh_key, user)
+            update_profile(
+                self.conn,
+                pid,
+                name,
+                addr,
+                addr_key,
+                wh,
+                wh_key,
+                user,
+                auto_sync_on_save=auto_sync_val,
+            )
             set_active_profile(self.conn, pid)
             update_profile_sync_state(self.conn, pid, access_token=token)
 
@@ -241,12 +276,24 @@ class ServerDialog(tk.Toplevel):
                 return p
         return None
 
+    def _on_toggle_auto_sync(self) -> None:
+        profile = self._get_selected_connected_profile()
+        if not profile:
+            return
+        enabled = bool(self.var_auto_sync.get())
+        update_profile_auto_sync(self.conn, profile["id"], enabled)
+        profile["auto_sync_on_save"] = 1 if enabled else 0
+        if self.on_profile_changed:
+            self.on_profile_changed()
+
     def _update_warehouse_tools_state(self) -> None:
         del_state = "normal" if self.selected_profile_id is not None else "disabled"
         if hasattr(self, "btn_delete_profile"):
             self.btn_delete_profile.config(state=del_state)
 
         state = "normal" if self._get_selected_connected_profile() else "disabled"
+        if hasattr(self, "chk_auto_sync"):
+            self.chk_auto_sync.config(state=state)
         if hasattr(self, "btn_trash"):
             self.btn_trash.config(state=state)
         if hasattr(self, "btn_logs"):

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS server_profiles (
     username TEXT NOT NULL,
     access_token TEXT,
     is_active INTEGER NOT NULL DEFAULT 0,
+    auto_sync_on_save INTEGER NOT NULL DEFAULT 0,
     last_sync_at TEXT,
     updated_at TEXT NOT NULL
 );

@@ -4,12 +4,24 @@ from typing import Any, Dict, List, Optional
 import requests
 
 
+AUTO_SYNC_TIMEOUT_SECONDS = 10
+MANUAL_SYNC_TIMEOUT_SECONDS = 15
+
+
 class SyncClientError(Exception):
     """Raised when an API request fails due to network or HTTP error."""
 
-    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        code: str = "error",
+        retryable: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.code = code
+        self.retryable = retryable
 
 
 class SyncClient:
@@ -61,27 +73,69 @@ class SyncClient:
                 timeout=self.timeout,
             )
         except requests.Timeout as exc:
-            raise SyncClientError("Koneksi timeout. Periksa jaringan atau alamat server.") from exc
+            raise SyncClientError(
+                "Koneksi timeout. Periksa jaringan atau alamat server.",
+                code="timeout",
+                retryable=True,
+            ) from exc
         except requests.ConnectionError as exc:
-            raise SyncClientError("Tidak dapat terhubung ke server. Periksa URL/IP atau koneksi internet.") from exc
+            raise SyncClientError(
+                "Tidak dapat terhubung ke server. Periksa URL/IP atau koneksi internet.",
+                code="network",
+                retryable=True,
+            ) from exc
         except requests.RequestException as exc:
-            raise SyncClientError(f"Kesalahan jaringan: {exc}") from exc
+            raise SyncClientError(
+                f"Kesalahan jaringan: {exc}",
+                code="network",
+                retryable=True,
+            ) from exc
 
         if resp.status_code >= 400:
-            raise SyncClientError(self._format_http_error(resp), status_code=resp.status_code)
+            code, retryable = self._classify_http_status(resp.status_code)
+            raise SyncClientError(
+                self._format_http_error(resp),
+                status_code=resp.status_code,
+                code=code,
+                retryable=retryable,
+            )
 
         try:
             return resp.json()
         except ValueError as exc:
-            raise SyncClientError("Respons server bukan format JSON yang valid.", status_code=resp.status_code) from exc
+            raise SyncClientError(
+                "Respons server bukan format JSON yang valid.",
+                status_code=resp.status_code,
+                code="invalid_response",
+                retryable=False,
+            ) from exc
+
+    @staticmethod
+    def _classify_http_status(status_code: int) -> tuple[str, bool]:
+        if status_code in (401, 403):
+            return ("auth", False)
+        if status_code == 422:
+            return ("validation", False)
+        if status_code == 429:
+            return ("rate_limit", True)
+        if status_code >= 500:
+            return ("server", True)
+        return ("http", False)
 
     @staticmethod
     def _format_http_error(resp: requests.Response) -> str:
         detail = ""
         try:
             data = resp.json()
-            if isinstance(data, dict) and data.get("message"):
-                detail = str(data["message"])
+            if isinstance(data, dict):
+                errors = data.get("errors")
+                if isinstance(errors, dict) and errors:
+                    first_key = next(iter(errors))
+                    first_val = errors.get(first_key)
+                    if isinstance(first_val, list) and first_val:
+                        detail = f"{first_key}: {first_val[0]}"
+                if not detail and data.get("message"):
+                    detail = str(data["message"])
         except ValueError:
             pass
 

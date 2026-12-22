@@ -349,3 +349,60 @@ def test_main_window_tree_delete_key(tk_root, db_conn, populated_services):
         assert res == "break"
         assert mock_del.called
 
+
+
+def test_main_window_auto_sync_toggle_and_single_flight(tk_root, db_conn, populated_services):
+    from unittest.mock import patch
+    from src.db.profile_repo import create_profile, update_profile_auto_sync
+
+    item_svc = populated_services["item_svc"]
+    trans_svc = populated_services["trans_svc"]
+    win = MainWindow(tk_root, item_service=item_svc, trans_service=trans_svc)
+
+    pid = create_profile(
+        db_conn,
+        profile_name="AutoTest",
+        address="https://api.example.com",
+        address_key="ak",
+        warehouse="WH-01",
+        warehouse_key="wk",
+        username="u1",
+        access_token="tok-1",
+        is_active=True,
+        auto_sync_on_save=False,
+    )
+
+    with patch.object(win, "_start_sync") as mock_start:
+        win._after_trans_change()
+        mock_start.assert_not_called()
+
+        update_profile_auto_sync(db_conn, pid, True)
+        win._after_trans_change()
+        mock_start.assert_called_once_with(mode="auto")
+
+    # Single-flight follow-up flag
+    win._sync_running = True
+    win._sync_followup_needed = False
+    win._start_sync(mode="auto")
+    assert win._sync_followup_needed is True
+
+
+def test_main_window_close_guard_blocks_while_syncing(tk_root, db_conn, populated_services):
+    from unittest.mock import patch
+
+    item_svc = populated_services["item_svc"]
+    trans_svc = populated_services["trans_svc"]
+    win = MainWindow(tk_root, item_service=item_svc, trans_service=trans_svc)
+
+    win._sync_running = True
+    with patch("src.ui.main_window.messagebox.showwarning") as mock_warn, patch.object(
+        tk_root, "destroy"
+    ) as mock_destroy:
+        win._on_window_close()
+        mock_warn.assert_called_once()
+        mock_destroy.assert_not_called()
+
+    win._sync_running = False
+    with patch.object(tk_root, "destroy") as mock_destroy:
+        win._on_window_close()
+        mock_destroy.assert_called_once()

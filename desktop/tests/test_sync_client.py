@@ -76,3 +76,46 @@ def test_http_and_network_errors_raise_sync_client_error():
     with patch.object(client.session, "request", side_effect=requests.Timeout("timed out")):
         with pytest.raises(SyncClientError, match="timeout"):
             client.pull_page()
+
+
+def test_timeout_constants_and_error_classification():
+    from src.services.sync_client import AUTO_SYNC_TIMEOUT_SECONDS, MANUAL_SYNC_TIMEOUT_SECONDS
+
+    assert AUTO_SYNC_TIMEOUT_SECONDS == 10
+    assert MANUAL_SYNC_TIMEOUT_SECONDS == 15
+
+    client = SyncClient("http://localhost:8000", "ak", access_token="tok", timeout=AUTO_SYNC_TIMEOUT_SECONDS)
+    with patch.object(
+        client.session,
+        "request",
+        return_value=_mock_response(200, {"items": [], "transactions": [], "has_more": False}),
+    ) as mock_req:
+        client.pull_page()
+        assert mock_req.call_args.kwargs["timeout"] == 10
+
+    with patch.object(
+        client.session,
+        "request",
+        return_value=_mock_response(422, {"message": "Invalid", "errors": {"items.0.name": ["Required."]}}),
+    ):
+        with pytest.raises(SyncClientError) as exc_info:
+            client.push_batch(items=[{"uuid": "u1"}])
+        assert exc_info.value.code == "validation"
+        assert exc_info.value.retryable is False
+        assert "items.0.name" in str(exc_info.value)
+
+    with patch.object(
+        client.session,
+        "request",
+        return_value=_mock_response(429, {"message": "Too many requests"}),
+    ):
+        with pytest.raises(SyncClientError) as exc_info:
+            client.pull_page()
+        assert exc_info.value.code == "rate_limit"
+        assert exc_info.value.retryable is True
+
+    with patch.object(client.session, "request", side_effect=requests.Timeout("timed out")):
+        with pytest.raises(SyncClientError) as exc_info:
+            client.pull_page()
+        assert exc_info.value.code == "timeout"
+        assert exc_info.value.retryable is True

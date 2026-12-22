@@ -221,7 +221,7 @@ def delete_transactions(conn: sqlite3.Connection, trans_ids: List[int]) -> int:
             )
             total_deleted += cursor.rowcount
             cursor.execute(
-                f"DELETE FROM transactions WHERE id IN ({placeholders}) AND sync_status = 'pending'",
+                f"DELETE FROM transactions WHERE id IN ({placeholders}) AND sync_status = 'pending' AND deleted_at IS NULL",
                 tuple(chunk),
             )
             total_deleted += cursor.rowcount

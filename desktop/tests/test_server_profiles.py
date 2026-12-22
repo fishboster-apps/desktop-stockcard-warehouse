@@ -11,6 +11,7 @@ from src.db.profile_repo import (
     list_profiles,
     set_active_profile,
     update_profile,
+    update_profile_auto_sync,
     update_profile_sync_state,
 )
 
@@ -96,5 +97,41 @@ def test_profile_validation_rejects_empty_fields(tmp_path):
                 warehouse_key="wk",
                 username="u",
             )
+    finally:
+        conn.close()
+
+
+def test_profile_auto_sync_on_save_toggle_persists(tmp_path):
+    conn = init_db(db_path=tmp_path / "profiles_autosync.db")
+    try:
+        pid = create_profile(
+            conn,
+            profile_name="Gudang Auto",
+            address="https://api.tokoku.com",
+            address_key="ak",
+            warehouse="WH-01",
+            warehouse_key="wk",
+            username="admin",
+            access_token="tok-1",
+            is_active=True,
+            auto_sync_on_save=False,
+        )
+        assert get_profile_by_id(conn, pid)["auto_sync_on_save"] == 0
+
+        assert update_profile_auto_sync(conn, pid, True) is True
+        assert get_profile_by_id(conn, pid)["auto_sync_on_save"] == 1
+
+        assert update_profile(
+            conn,
+            pid,
+            profile_name="Gudang Auto Renamed",
+            address="https://api.tokoku.com",
+            address_key="ak",
+            warehouse="WH-01",
+            warehouse_key="wk",
+            username="admin",
+            auto_sync_on_save=False,
+        ) is True
+        assert get_profile_by_id(conn, pid)["auto_sync_on_save"] == 0
     finally:
         conn.close()

@@ -32,6 +32,13 @@ Pada **v4–v5**, transaksi hasil input **Massal (`Bulk`)** disimpan sebagai bar
   - Pengguna dapat menghapus seluruh baris aktif dalam 1 `bulk_group_uuid` sekaligus (dengan dialog konfirmasi singkat).
   - Wajib berjalan dalam **1 transaksi atomik lokal** (dan ikut ter-sync sebagai `deleted_at` via Conscious Auto-Sync v5 / Manual Sync).
   - Audit log server (`warehouse_logs`) mencatat **1 ringkasan jelas** atau log terstruktur penghapusan rombongan bulk.
+- **Tampilan Read-Only Penginput (`username`) per Transaksi:**
+  - Server Laravel sudah menyimpan `user_id` pembuat awal pada tabel `stock_transactions`.
+  - Di v6, `SyncController::pull()` menyertakan field opsional **`username`** (via eager-load/join tabel `users`, **nol perubahan skema MySQL Server**).
+  - Client **Desktop** dan **Mobile PWA** menampilkan nama penginput secara *read-only* (teks kecil netral) pada kartu transaksi `Detail` dan ringkasan `Riwayat Massal` (data lama tanpa `username` cukup dikosongkan / `-`).
+  - **Backfill Otomatis Saat Upgrade dari Desktop Lama (Mode Online Pertama):**
+    - Selama **mode offline / non-server**, kolom `created_by_username` diabaikan saja (tetap `NULL`/kosong).
+    - Saat **pertama kali online/sync di v6** dan terdeteksi ada transaksi lokal `synced` yang belum punya `created_by_username`, Desktop menjalankan **1 kali tarik ulang metadata (`pull` tanpa `since` / backfill satu kali)** untuk mengisi `created_by_username` dari server secara **read-only** (tidak mengubah `sync_status`, tidak menimpa data lokal `pending`), lalu menandai proses backfill sudah selesai agar sync berikutnya kembali memakai `since` normal.
 - **Penguatan Skala & Keamanan Opsional (Bertahap, Sesuai Kebutuhan):**
   - **Revoke Token Desktop (Sanctum):** Menambahkan UI daftar & cabut token desktop di `ServerDialog` (melengkapi cabut sesi Web yang sudah ada sejak v4).
   - **Optimasi Middleware `VerifyAddressKey`:** Menghindari eksekusi bcrypt berulang pada setiap batch sync besar (menggunakan cache terkunci/aman) ketika beban Hostinger meningkat.
@@ -102,6 +109,7 @@ Pada **v4–v5**, transaksi hasil input **Massal (`Bulk`)** disimpan sebagai bar
 - **Desktop (`desktop/`):**
   - `src/db/connection.py` & `schema.sql`: migrasi `ALTER TABLE transactions ADD COLUMN bulk_group_uuid TEXT` + index.
   - `src/services/trans_service.py`: fungsi `save_bulk_transactions()` membangkitkan 1 UUIDv4; tambah helper `list_bulk_groups(...)`, `get_bulk_group_items(group_uuid)`, dan `soft_delete_bulk_group(group_uuid)`.
+  - `src/services/sync_service.py`: simpan `created_by_username` dari respons `pull`, dan lakukan **1 kali backfill** (tarik ulang tanpa `since` untuk mengisi `created_by_username` baris `synced` yang masih kosong) pada sync online pertama setelah upgrade dari versi lama.
   - `src/ui/`: tambah tombol/dialog ringan **`Riwayat Massal`** (dibuka dari toolbar `BulkTransactionDialog` atau menu sekunder `MainWindow`).
 - **Mobile PWA (`api/resources/js/pwa/`):**
   - `db.js`: naikkan versi IndexedDB secara aman (tambah index opsional `bulk_group_uuid` pada object store `transactions` tanpa menghapus data eksisting).
@@ -110,7 +118,7 @@ Pada **v4–v5**, transaksi hasil input **Massal (`Bulk`)** disimpan sebagai bar
   - `views/detail.js`: tampilkan badge kecil `Massal` pada kartu transaksi yang memiliki `bulk_group_uuid` (tap → buka sheet Detail Rombongan).
 - **Backend Laravel (`api/`):**
   - 1 migrasi baru `add_bulk_group_uuid_to_stock_transactions_table.php` (`uuid('bulk_group_uuid')->nullable()->after('item_uuid')` + index `['warehouse_id', 'bulk_group_uuid']`).
-  - `SyncController.php`: validasi opsional `nullable|uuid`, **preserve** nilai lama saat key tidak dikirim pada update, dan sertakan `bulk_group_uuid` pada respons `pull` (Laravel mengembalikannya otomatis selama masuk `$fillable`/select).
+  - `SyncController.php`: validasi opsional `nullable|uuid`, **preserve** nilai lama saat key tidak dikirim pada update, sertakan `bulk_group_uuid` pada respons `pull`, serta tambahkan field opsional **`username`** (eager-load/join `users` dari kolom `user_id` eksisting) untuk tampilan read-only penginput per transaksi.
 
 ### 5.2. Skalabilitas & Trigger Eksekusi Item Opsional
 | Item Hardening Opsional | Trigger Kapan Dikerjakan |
@@ -135,12 +143,15 @@ ADD INDEX idx_stock_trans_wh_bulk (warehouse_id, bulk_group_uuid);
 ALTER TABLE transactions
 ADD COLUMN bulk_group_uuid TEXT;
 
+ALTER TABLE transactions
+ADD COLUMN created_by_username TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_transactions_bulk_group
 ON transactions (bulk_group_uuid);
 ```
 
 ### 6.3. IndexedDB Mobile PWA
-- Tambah field opsional `bulk_group_uuid` (`string | null`) pada object store `transactions`.
+- Tambah field opsional `bulk_group_uuid` (`string | null`) dan `created_by_username` / `username` (`string | null`, *read-only*) pada object store `transactions`.
 - Tambah non-unique index `bulk_group_uuid` saat upgrade versi DB (**tanpa** menghapus object store/data eksisting).
 
 ---
