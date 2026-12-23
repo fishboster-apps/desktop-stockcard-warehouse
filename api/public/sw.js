@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockcard-pwa-v5';
+const CACHE_NAME = 'stockcard-pwa-v6';
 const APP_SHELL_URLS = [
   '/app',
   '/manifest.webmanifest',

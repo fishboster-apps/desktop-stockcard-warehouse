@@ -338,6 +338,84 @@ export async function softDeleteBulkGroup(bulkGroupUuid) {
   return updated.length;
 }
 
+export async function updateBulkGroup(
+  bulkGroupUuid,
+  { date, description, distribution = '', rows = [], removedUuids = [] } = {}
+) {
+  if (!bulkGroupUuid) throw new Error('Rombongan tidak valid.');
+  const validRows = rows.filter((r) => r.item_uuid && Number(r.qty) > 0);
+  if (validRows.length === 0) {
+    throw new Error('Minimal 1 barang wajib diisi. Gunakan Hapus Rombongan jika ingin membatalkan seluruh nota.');
+  }
+
+  const [items, groupTrans, sessionInfo] = await Promise.all([
+    getAll('items'),
+    getByIndex('transactions', 'bulk_group_uuid', bulkGroupUuid),
+    getMeta('session_info'),
+  ]);
+  const itemMap = new Map(items.map((it) => [it.uuid, it]));
+  const existingMap = new Map(groupTrans.map((tr) => [tr.uuid, tr]));
+  const now = nowIso();
+  const defaultUsername = sessionInfo?.username || null;
+  const cleanDesc = (description || '').trim();
+  const cleanDist = (distribution || '').trim() || null;
+
+  const toWrite = [];
+  const removedSet = new Set(removedUuids || []);
+
+  // 1. Soft-delete baris yang dihapus dari rombongan
+  for (const uuid of removedSet) {
+    const existing = existingMap.get(uuid);
+    if (existing && !existing.deleted_at) {
+      toWrite.push({
+        ...existing,
+        deleted_at: now,
+        updated_at: now,
+        is_dirty: 1,
+      });
+    }
+  }
+
+  // 2. Update baris existing & tambah baris baru dalam 1 transaksi atomik
+  //    Aturan harga v3: edit tidak mengubah items.latest_price secara retroaktif
+  for (const r of validRows) {
+    const item = itemMap.get(r.item_uuid);
+    if (!item) continue;
+    const isRaw = item.type === 'RAW_MATERIAL';
+    const existing = r.uuid ? existingMap.get(r.uuid) : null;
+    const qty = Number(r.qty) || 0;
+    const isIn = r.direction ? r.direction === 'IN' : existing ? Number(existing.in_qty) > 0 : true;
+    const unitPrice = isRaw
+      ? Number(r.unit_price ?? existing?.unit_price ?? item.latest_price ?? 0) || 0
+      : 0;
+
+    toWrite.push({
+      uuid: existing ? existing.uuid : newUuid(),
+      item_uuid: item.uuid,
+      bulk_group_uuid: bulkGroupUuid,
+      created_by_username: existing ? existing.created_by_username ?? null : defaultUsername,
+      date,
+      description: cleanDesc,
+      distribution: isRaw ? null : cleanDist,
+      exp: isRaw ? (r.exp || '').trim() || null : null,
+      batch_no: (r.batch_no || '').trim() || null,
+      notes: (r.notes || '').trim() || null,
+      in_qty: isIn ? qty : 0,
+      out_qty: isIn ? 0 : qty,
+      unit_price: unitPrice,
+      total_price: qty * unitPrice,
+      updated_at: now,
+      deleted_at: null,
+      is_dirty: 1,
+    });
+  }
+
+  if (toWrite.length > 0) {
+    await commitAtomic({ transactions: toWrite });
+  }
+  return validRows.length;
+}
+
 export async function getSummaryMetrics(yearMonth) {
   const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
   const activeItems = items.filter((it) => !it.deleted_at);

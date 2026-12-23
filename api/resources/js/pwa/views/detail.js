@@ -234,7 +234,7 @@ const ICON_CHECK = `
 
 const DETAIL_PAGE_SIZE = 50;
 
-export async function renderDetailView(container, { itemUuid, state, onBack }) {
+export async function renderDetailView(container, { itemUuid, state, onBack, onOpenBulkGroup = null }) {
   const item = await getItemByUuid(itemUuid);
   if (!item) {
     onBack();
@@ -523,10 +523,14 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
 
   container.querySelectorAll('.btn-open-bulk-group').forEach((btn) => {
     btn.addEventListener('click', () => {
-      openBulkGroupDetailSheet({
-        bulkGroupUuid: btn.dataset.groupUuid,
-        onChanged: () => renderDetailView(container, { itemUuid, state, onBack }),
-      });
+      if (onOpenBulkGroup) {
+        onOpenBulkGroup(btn.dataset.groupUuid);
+      } else {
+        openBulkGroupDetailSheet({
+          bulkGroupUuid: btn.dataset.groupUuid,
+          onChanged: () => renderDetailView(container, { itemUuid, state, onBack, onOpenBulkGroup }),
+        });
+      }
     });
   });
 

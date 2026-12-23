@@ -1512,6 +1512,20 @@ textarea:focus {
   gap: 8px;
 }
 
+.pwa-bulk-history-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+}
+
+.pwa-bulk-history-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
 .pwa-badge-bulk {
   background: #eef1f5;
   color: #475569;

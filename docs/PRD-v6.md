@@ -54,7 +54,7 @@ Pada **v4–v5**, transaksi hasil input **Massal (`Bulk`)** disimpan sebagai bar
   - Jika 1 baris di dalam rombongan bulk diedit secara satuan (`Ubah`), baris tersebut tetap mempertahankan `bulk_group_uuid` asalnya (atau ditandai keterangan jika sudah diubah).
   - Penghapusan 1 baris dari rombongan tidak menghapus baris lain; penghapusan 1 rombongan hanya menandai `deleted_at` pada baris yang belum terhapus di grup tersebut.
 - **Non-Goals (Eksplisit di Luar Scope v6):**
-  - Tidak ada **edit massal retroaktif** lintas semua baris sekaligus (cukup edit satuan per baris atau hapus 1 rombongan lalu input ulang, agar kalkulasi saldo & `latest_price` tetap sederhana dan aman).
+  - *Catatan pembaruan `Phase 6.5`:* `Riwayat Input Massal` & `Detail Rombongan` di Mobile PWA ditingkatkan menjadi **halaman penuh (*sub-view*)** dan mendukung **`Edit Rombongan`** (header + tambah/ubah/soft-delete baris secara atomik dengan **arah & tipe barang terkunci**, tanpa mengubah `items.latest_price` retroaktif).
   - Tidak ada fitur `Arsip / Pulihkan` di Mobile PWA.
   - Tidak ada penambahan tab Bottom Nav ke-5 di Mobile PWA (tetap 4 tab: `Stok`, `Massal`, `Ringkasan`, `Lainnya`).
   - Tidak ada reset password email/OTP maupun RBAC multi-role penuh (kandidat v7 bila tim membesar).

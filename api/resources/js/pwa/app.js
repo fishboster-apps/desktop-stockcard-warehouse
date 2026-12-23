@@ -1,6 +1,8 @@
 import { getMeta, openDb, setMeta } from './db.js';
+import { getBulkGroupTransactions } from './store.js';
 import { handleUnauthorized, syncNow, updateConnectionAndGate } from './sync.js';
 import { renderBulkView } from './views/bulk.js';
+import { renderBulkGroupDetailView, renderBulkHistoryView } from './views/bulk_history.js';
 import { renderDetailView } from './views/detail.js';
 import { renderItemsView } from './views/items.js';
 import { renderMoreView } from './views/more.js';
@@ -9,6 +11,11 @@ import { renderSummaryView } from './views/summary.js';
 const appState = {
   activeTab: 'items',
   activeItemUuid: null,
+  showBulkHistory: false,
+  activeBulkGroupUuid: null,
+  bulkGroupFrom: 'history', // 'history' | 'item'
+  editBulkGroupUuid: null,
+  editBulkRemovedUuids: [],
   itemType: 'FINISHED_GOODS',
   itemSearch: '',
   itemCategory: '',
@@ -52,9 +59,100 @@ async function loadSessionInfo() {
   }
 }
 
+async function startEditBulkGroup(groupUuid) {
+  const rows = await getBulkGroupTransactions(groupUuid);
+  if (!rows.length) return;
+  const first = rows[0];
+  const isRaw = first.item_type === 'RAW_MATERIAL';
+  const isIn = Number(first.in_qty) > 0;
+  appState.editBulkGroupUuid = groupUuid;
+  appState.editBulkRemovedUuids = [];
+  appState.bulkMode = isIn ? 'IN' : 'OUT';
+  appState.bulkItemType = first.item_type || 'FINISHED_GOODS';
+  appState.bulkDate = first.date || new Date().toISOString().slice(0, 10);
+  appState.bulkDesc = first.description || '';
+  appState.bulkDist = isRaw ? '' : first.distribution || '';
+  appState.bulkShowAdv = rows.some((r) => (r.notes && String(r.notes).trim()) || (isRaw && Number(r.unit_price || 0) > 0));
+  appState.bulkRows = rows.map((r) => ({
+    uuid: r.uuid,
+    item_uuid: r.item_uuid,
+    batch_no: r.batch_no || '',
+    exp: isRaw ? r.exp || '' : '',
+    qty: String(isIn ? r.in_qty : r.out_qty),
+    notes: r.notes || '',
+    unit_price: isRaw ? String(r.unit_price ?? 0) : '',
+    priceTouched: isRaw && Number(r.unit_price || 0) > 0,
+  }));
+  appState.activeBulkGroupUuid = null;
+  appState.showBulkHistory = false;
+  await renderCurrentView();
+}
+
 async function renderCurrentView() {
   const container = document.getElementById('view-container');
   if (!container) return;
+
+  if (appState.editBulkGroupUuid) {
+    await renderBulkView(container, {
+      state: appState,
+      onEditCancel: async () => {
+        appState.activeBulkGroupUuid = appState.activeBulkGroupUuid || null;
+        appState.showBulkHistory = true;
+        await renderCurrentView();
+      },
+      onEditDone: async (groupUuid) => {
+        appState.activeBulkGroupUuid = groupUuid;
+        appState.showBulkHistory = false;
+        await renderCurrentView();
+      },
+    });
+    return;
+  }
+
+  if (appState.activeBulkGroupUuid) {
+    await renderBulkGroupDetailView(container, {
+      bulkGroupUuid: appState.activeBulkGroupUuid,
+      state: appState,
+      onBack: async () => {
+        appState.activeBulkGroupUuid = null;
+        if (appState.bulkGroupFrom === 'item' && appState.activeItemUuid) {
+          appState.showBulkHistory = false;
+        } else {
+          appState.showBulkHistory = true;
+        }
+        await renderCurrentView();
+      },
+      onEdit: async (groupUuid) => {
+        await startEditBulkGroup(groupUuid);
+      },
+      onDeleted: async () => {
+        appState.activeBulkGroupUuid = null;
+        if (appState.bulkGroupFrom === 'item' && appState.activeItemUuid) {
+          appState.showBulkHistory = false;
+        } else {
+          appState.showBulkHistory = true;
+        }
+        await renderCurrentView();
+      },
+    });
+    return;
+  }
+
+  if (appState.showBulkHistory) {
+    await renderBulkHistoryView(container, {
+      state: appState,
+      onBack: async () => {
+        appState.showBulkHistory = false;
+        await renderCurrentView();
+      },
+      onOpenGroup: async (groupUuid) => {
+        appState.bulkGroupFrom = 'history';
+        appState.activeBulkGroupUuid = groupUuid;
+        await renderCurrentView();
+      },
+    });
+    return;
+  }
 
   if (appState.activeItemUuid) {
     await renderDetailView(container, {
@@ -62,6 +160,11 @@ async function renderCurrentView() {
       state: appState,
       onBack: async () => {
         appState.activeItemUuid = null;
+        await renderCurrentView();
+      },
+      onOpenBulkGroup: async (groupUuid) => {
+        appState.bulkGroupFrom = 'item';
+        appState.activeBulkGroupUuid = groupUuid;
         await renderCurrentView();
       },
     });
@@ -78,7 +181,13 @@ async function renderCurrentView() {
       await renderItemsView(container, { state: appState, onOpenDetail: openDetail });
       break;
     case 'bulk':
-      await renderBulkView(container, { state: appState });
+      await renderBulkView(container, {
+        state: appState,
+        onOpenHistory: async () => {
+          appState.showBulkHistory = true;
+          await renderCurrentView();
+        },
+      });
       break;
     case 'summary':
       await renderSummaryView(container, { state: appState, onOpenDetail: openDetail });
@@ -137,6 +246,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.classList.add('is-active');
       appState.activeTab = btn.dataset.tab;
       appState.activeItemUuid = null;
+      appState.showBulkHistory = false;
+      appState.activeBulkGroupUuid = null;
+      appState.editBulkGroupUuid = null;
+      appState.editBulkRemovedUuids = [];
       await renderCurrentView();
     });
   });

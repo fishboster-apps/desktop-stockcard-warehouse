@@ -6,6 +6,7 @@ import {
   getBulkGroupTransactions,
   saveBulkTransactions,
   softDeleteBulkGroup,
+  updateBulkGroup,
 } from '../store.js';
 import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
 
@@ -13,6 +14,16 @@ function formatDateIdShort(dateStr) {
   const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateStr || '');
 }
+
+const BULK_HISTORY_PAGE_SIZE = 30;
+
+const ICON_HISTORY = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+    <path d="M3 3v5h5"></path>
+    <path d="M12 7v5l3 2"></path>
+  </svg>
+`;
 
 const ICON_CLOSE_SHEET = `
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -153,6 +164,7 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
 
   let filterDir = 'ALL';
   let filterType = 'ALL';
+  let visibleLimit = BULK_HISTORY_PAGE_SIZE;
 
   const overlay = document.createElement('div');
   overlay.id = 'pwa-sheet-overlay';
@@ -167,7 +179,7 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
         </button>
       </header>
       <div class="pwa-sheet-body">
-        <div class="pwa-toolbar-row" style="margin-bottom: 10px;">
+        <div class="pwa-toolbar-row" style="margin-bottom: 8px;">
           <select id="bh-dir" aria-label="Filter arah">
             <option value="ALL">Semua Arah</option>
             <option value="IN">Masuk</option>
@@ -179,7 +191,9 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
             <option value="RAW_MATERIAL">Bahan Baku</option>
           </select>
         </div>
+        <div id="bh-meta" class="pwa-submeta pwa-tabular" style="margin-bottom: 8px;"></div>
         <div id="bh-list" class="pwa-list"></div>
+        <div id="bh-more-wrap" style="margin-top: 10px;"></div>
       </div>
     </section>
   `;
@@ -191,15 +205,29 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
     if (e.target === overlay) close();
   });
 
+  const metaEl = overlay.querySelector('#bh-meta');
   const listEl = overlay.querySelector('#bh-list');
+  const moreWrap = overlay.querySelector('#bh-more-wrap');
   const renderGroups = async () => {
     const groups = await getBulkGroups({ direction: filterDir, type: filterType });
     if (groups.length === 0) {
+      metaEl.textContent = '';
       listEl.innerHTML = '<div class="pwa-empty">Belum ada riwayat input massal.</div>';
+      moreWrap.innerHTML = '';
       return;
     }
 
-    listEl.innerHTML = groups
+    const total = groups.length;
+    const shown = groups.slice(0, Math.min(visibleLimit, total));
+    const remaining = Math.max(0, total - shown.length);
+    const nextBatch = Math.min(BULK_HISTORY_PAGE_SIZE, remaining);
+
+    metaEl.textContent =
+      remaining > 0
+        ? `Menampilkan ${shown.length} dari ${total} rombongan`
+        : `Menampilkan ${total} rombongan`;
+
+    listEl.innerHTML = shown
       .map((g) => {
         const isIn = g.direction === 'IN';
         const isRaw = g.item_type === 'RAW_MATERIAL';
@@ -222,6 +250,22 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
       })
       .join('');
 
+    if (remaining > 0) {
+      moreWrap.innerHTML = `
+        <button type="button" class="btn btn-secondary pwa-btn-block pwa-tabular" id="btn-bh-load-more">
+          Muat ${nextBatch} lagi (sisa ${remaining})
+        </button>
+      `;
+      moreWrap.querySelector('#btn-bh-load-more').addEventListener('click', () => {
+        visibleLimit += BULK_HISTORY_PAGE_SIZE;
+        renderGroups();
+      });
+    } else if (total > BULK_HISTORY_PAGE_SIZE) {
+      moreWrap.innerHTML = `<div class="pwa-submeta pwa-tabular" style="text-align: center;">Semua ${total} rombongan ditampilkan</div>`;
+    } else {
+      moreWrap.innerHTML = '';
+    }
+
     listEl.querySelectorAll('[data-group-uuid]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openBulkGroupDetailSheet({
@@ -235,10 +279,12 @@ export async function openBulkHistorySheet({ onChanged = null } = {}) {
 
   overlay.querySelector('#bh-dir').addEventListener('change', (e) => {
     filterDir = e.target.value;
+    visibleLimit = BULK_HISTORY_PAGE_SIZE;
     renderGroups();
   });
   overlay.querySelector('#bh-type').addEventListener('change', (e) => {
     filterType = e.target.value;
+    visibleLimit = BULK_HISTORY_PAGE_SIZE;
     renderGroups();
   });
 
@@ -299,7 +345,18 @@ function hasHiddenDraft(rows, isRaw) {
   );
 }
 
-export async function renderBulkView(container, { state }) {
+const ICON_BACK_BULK = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m12 19-7-7 7-7"></path>
+    <path d="M19 12H5"></path>
+  </svg>
+`;
+
+export async function renderBulkView(
+  container,
+  { state, onOpenHistory = null, onEditDone = null, onEditCancel = null } = {}
+) {
+  const isEditing = Boolean(state.editBulkGroupUuid);
   const mode = state.bulkMode || 'IN'; // 'IN' | 'OUT'
   const itemType = state.bulkItemType || state.itemType || 'FINISHED_GOODS';
   state.bulkItemType = itemType;
@@ -324,7 +381,11 @@ export async function renderBulkView(container, { state }) {
     if (!btn) return;
     const count = state.bulkRows.filter((r) => r.item_uuid && Number(r.qty) > 0).length;
     const modeLabel = mode === 'IN' ? 'Masuk' : 'Keluar';
-    btn.textContent = count > 0 ? `Simpan Semua · ${modeLabel} (${count})` : `Simpan Semua (${modeLabel})`;
+    if (isEditing) {
+      btn.textContent = count > 0 ? `Simpan Perubahan (${count})` : 'Simpan Perubahan';
+    } else {
+      btn.textContent = count > 0 ? `Simpan Semua · ${modeLabel} (${count})` : `Simpan Semua (${modeLabel})`;
+    }
   };
 
   const updateAdvToggleState = () => {
@@ -338,22 +399,45 @@ export async function renderBulkView(container, { state }) {
 
   container.innerHTML = `
     <div class="pwa-bulk-wrap">
-      <div class="pwa-bulk-top-bar">
-        <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal" style="flex: 1;">
-          <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Masuk</button>
-          <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Keluar</button>
+      ${
+        isEditing
+          ? `
+        <div class="pwa-detail-nav">
+          <button type="button" class="pwa-back-btn" id="btn-edit-bulk-cancel">
+            ${ICON_BACK_BULK}
+            <span>Kembali</span>
+          </button>
+          <span class="pwa-pill ${mode === 'IN' ? 'is-in' : 'is-out'}">${mode === 'IN' ? 'Masuk' : 'Keluar'} · ${isRaw ? 'Bahan Baku' : 'Produk Jadi'}</span>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm pwa-btn-nowrap" id="btn-bulk-history">Riwayat</button>
-      </div>
+        <h1 class="pwa-detail-title" style="margin-bottom: 4px;">Edit Rombongan</h1>
+      `
+          : `
+        <div class="pwa-bulk-top-bar">
+          <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal" style="flex: 1;">
+            <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Masuk</button>
+            <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Keluar</button>
+          </div>
+          <button type="button" class="pwa-icon-btn pwa-bulk-history-btn" id="btn-bulk-history" title="Riwayat Input Massal" aria-label="Riwayat Input Massal">
+            ${ICON_HISTORY}
+          </button>
+        </div>
+      `
+      }
 
       <section class="pwa-card pwa-bulk-header-card" aria-label="Informasi umum transaksi massal">
-        <div class="pwa-field">
-          <label>Tipe Barang</label>
-          <div class="pwa-segmented pwa-bulk-type-seg" role="tablist" aria-label="Tipe barang">
-            <button type="button" role="tab" aria-selected="${String(!isRaw)}" class="pwa-seg-btn ${!isRaw ? 'is-active' : ''}" data-item-type="FINISHED_GOODS">Produk Jadi</button>
-            <button type="button" role="tab" aria-selected="${String(isRaw)}" class="pwa-seg-btn ${isRaw ? 'is-active' : ''}" data-item-type="RAW_MATERIAL">Bahan Baku</button>
+        ${
+          !isEditing
+            ? `
+          <div class="pwa-field">
+            <label>Tipe Barang</label>
+            <div class="pwa-segmented pwa-bulk-type-seg" role="tablist" aria-label="Tipe barang">
+              <button type="button" role="tab" aria-selected="${String(!isRaw)}" class="pwa-seg-btn ${!isRaw ? 'is-active' : ''}" data-item-type="FINISHED_GOODS">Produk Jadi</button>
+              <button type="button" role="tab" aria-selected="${String(isRaw)}" class="pwa-seg-btn ${isRaw ? 'is-active' : ''}" data-item-type="RAW_MATERIAL">Bahan Baku</button>
+            </div>
           </div>
-        </div>
+        `
+            : ''
+        }
         <div class="pwa-field">
           <label for="m-date">Tanggal <span class="pwa-req" aria-hidden="true">*</span></label>
           <input type="date" id="m-date" value="${esc(dateVal)}" class="pwa-tabular">
@@ -573,15 +657,38 @@ export async function renderBulkView(container, { state }) {
 
   container.querySelectorAll('.btn-remove-row').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.bulkRows.splice(Number(btn.dataset.idx), 1);
-      renderBulkView(container, { state });
+      const idx = Number(btn.dataset.idx);
+      const removed = state.bulkRows[idx];
+      if (isEditing && removed && removed.uuid) {
+        if (!Array.isArray(state.editBulkRemovedUuids)) state.editBulkRemovedUuids = [];
+        state.editBulkRemovedUuids.push(removed.uuid);
+      }
+      state.bulkRows.splice(idx, 1);
+      renderBulkView(container, { state, onOpenHistory, onEditDone, onEditCancel });
     });
   });
+
+  const btnEditCancel = container.querySelector('#btn-edit-bulk-cancel');
+  if (btnEditCancel) {
+    btnEditCancel.addEventListener('click', () => {
+      state.editBulkGroupUuid = null;
+      state.editBulkRemovedUuids = [];
+      state.bulkRows = [createEmptyRow()];
+      state.bulkDesc = '';
+      state.bulkDist = '';
+      state.bulkShowAdv = false;
+      onEditCancel?.();
+    });
+  }
 
   const btnBulkHistory = container.querySelector('#btn-bulk-history');
   if (btnBulkHistory) {
     btnBulkHistory.addEventListener('click', () => {
-      openBulkHistorySheet({ onChanged: () => renderBulkView(container, { state }) });
+      if (onOpenHistory) {
+        onOpenHistory();
+      } else {
+        openBulkHistorySheet({ onChanged: () => renderBulkView(container, { state, onOpenHistory }) });
+      }
     });
   }
 
@@ -622,21 +729,28 @@ export async function renderBulkView(container, { state }) {
     }
 
     const validRows = validDrafts.map((r) => ({
+      uuid: r.uuid || null,
+      direction: mode,
       item_uuid: r.item_uuid,
       date: state.bulkDate || todayDateStr(),
       description: desc,
       batch_no: r.batch_no,
       distribution: isRaw ? '' : state.bulkDist || '',
       exp: isRaw ? r.exp : '',
-      notes: includeAdv ? r.notes : '',
+      notes: includeAdv ? r.notes : isEditing ? r.notes : '',
       in_qty: mode === 'IN' ? Number(r.qty) : 0,
       out_qty: mode === 'OUT' ? Number(r.qty) : 0,
       unit_price: isRaw
         ? includeAdv && r.priceTouched && r.unit_price !== ''
           ? Number(r.unit_price)
-          : undefined
+          : isEditing && r.unit_price !== ''
+            ? Number(r.unit_price)
+            : undefined
         : 0,
     }));
+
+    const editingGroupUuid = state.editBulkGroupUuid;
+    const removedUuids = Array.isArray(state.editBulkRemovedUuids) ? [...state.editBulkRemovedUuids] : [];
 
     isSubmitting = true;
     btnSaveBulk.disabled = true;
@@ -648,7 +762,19 @@ export async function renderBulkView(container, { state }) {
     try {
       saveOutcome = await runSaveWithOptionalSync(
         async () => {
-          savedCount = await saveBulkTransactions(validRows);
+          if (editingGroupUuid) {
+            savedCount = await updateBulkGroup(editingGroupUuid, {
+              date: state.bulkDate || todayDateStr(),
+              description: desc,
+              distribution: isRaw ? '' : state.bulkDist || '',
+              rows: validRows,
+              removedUuids,
+            });
+          } else {
+            savedCount = await saveBulkTransactions(validRows);
+          }
+          state.editBulkGroupUuid = null;
+          state.editBulkRemovedUuids = [];
           state.bulkRows = [createEmptyRow()];
           state.bulkDesc = '';
           state.bulkDist = '';
@@ -691,7 +817,11 @@ export async function renderBulkView(container, { state }) {
     }
 
     if (saveOutcome?.error?.code === 'auth') return;
-    renderBulkView(container, { state });
+    if (editingGroupUuid && onEditDone) {
+      await onEditDone(editingGroupUuid);
+      return;
+    }
+    renderBulkView(container, { state, onOpenHistory });
   });
 
   await updateConnectionAndGate();
