@@ -1508,17 +1508,22 @@ textarea:focus {
 
 .pwa-bulk-top-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pwa-bulk-top-bar .pwa-segmented {
+  margin-bottom: 0;
 }
 
 .pwa-bulk-history-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: auto;
   flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .pwa-bulk-history-btn svg {
