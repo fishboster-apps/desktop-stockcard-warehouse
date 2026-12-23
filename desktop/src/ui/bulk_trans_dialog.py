@@ -1143,12 +1143,22 @@ class BulkTransactionDialog(tk.Toplevel):
                     return
 
         # 5. Save all rows atomically
+        created_by_username = None
+        try:
+            from src.db.profile_repo import get_active_profile
+            active_profile = get_active_profile(self.trans_service._get_conn())
+            if active_profile and active_profile.get("access_token"):
+                created_by_username = active_profile.get("username")
+        except Exception:
+            created_by_username = None
+
         try:
             created_ids = self.trans_service.record_bulk(
                 trans_type=trans_type,
                 date=date_iso,
                 description=desc,
                 items_data=valid_rows,
+                created_by_username=created_by_username,
             )
         except Exception as e:
             messagebox.showerror(

@@ -96,6 +96,9 @@ def _migrate_db(conn: sqlite3.Connection) -> None:
     # 6. Migrate v5 profile columns (auto_sync_on_save)
     _ensure_v5_profile_columns(conn)
 
+    # 7. Migrate v6 columns (bulk_group_uuid, created_by_username, username_backfilled)
+    _ensure_v6_columns(conn)
+
 
 def _get_table_columns(conn: sqlite3.Connection, table_name: str) -> list[str]:
     """Return column names for the given table, or empty list if table does not exist."""
@@ -143,6 +146,16 @@ def _backup_db_before_migration(conn: sqlite3.Connection, db_path: Optional[Unio
     needs_v5 = bool(profile_cols) and "auto_sync_on_save" not in profile_cols
     if needs_v5:
         backup_path = target.with_suffix(".db.v4.bak")
+        if not backup_path.exists():
+            shutil.copy2(target, backup_path)
+        return
+
+    needs_v6 = (
+        (bool(trans_cols) and ("bulk_group_uuid" not in trans_cols or "created_by_username" not in trans_cols))
+        or (bool(profile_cols) and "username_backfilled" not in profile_cols)
+    )
+    if needs_v6:
+        backup_path = target.with_suffix(".db.v4_1.bak")
         if not backup_path.exists():
             shutil.copy2(target, backup_path)
 
@@ -218,6 +231,29 @@ def _ensure_v5_profile_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE server_profiles ADD COLUMN auto_sync_on_save INTEGER NOT NULL DEFAULT 0;"
         )
+
+
+def _ensure_v6_columns(conn: sqlite3.Connection) -> None:
+    """Add v6 bulk_group_uuid, created_by_username, index, and username_backfilled if missing."""
+    trans_cols = _get_table_columns(conn, "transactions")
+    profile_cols = _get_table_columns(conn, "server_profiles")
+
+    with conn:
+        if trans_cols:
+            if "bulk_group_uuid" not in trans_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN bulk_group_uuid TEXT;")
+            if "created_by_username" not in trans_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN created_by_username TEXT;")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_transactions_bulk_group ON transactions (bulk_group_uuid);"
+            )
+        if profile_cols:
+            if "username_backfilled" not in profile_cols:
+                conn.execute(
+                    "ALTER TABLE server_profiles ADD COLUMN username_backfilled INTEGER NOT NULL DEFAULT 0;"
+                )
+            if "password" not in profile_cols:
+                conn.execute("ALTER TABLE server_profiles ADD COLUMN password TEXT;")
 
 
 def init_db(

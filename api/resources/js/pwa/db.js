@@ -1,5 +1,5 @@
 const DB_NAME = 'stockcard_pwa_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -22,6 +22,12 @@ export function openDb() {
         const transStore = db.createObjectStore('transactions', { keyPath: 'uuid' });
         transStore.createIndex('item_uuid', 'item_uuid', { unique: false });
         transStore.createIndex('is_dirty', 'is_dirty', { unique: false });
+        transStore.createIndex('bulk_group_uuid', 'bulk_group_uuid', { unique: false });
+      } else {
+        const transStore = event.target.transaction.objectStore('transactions');
+        if (!transStore.indexNames.contains('bulk_group_uuid')) {
+          transStore.createIndex('bulk_group_uuid', 'bulk_group_uuid', { unique: false });
+        }
       }
 
       if (!db.objectStoreNames.contains('meta')) {

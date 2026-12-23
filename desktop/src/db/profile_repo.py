@@ -27,6 +27,7 @@ def create_profile(
     access_token: Optional[str] = None,
     is_active: bool = False,
     auto_sync_on_save: bool = False,
+    password: Optional[str] = None,
 ) -> int:
     """Insert a new server profile and return its generated ID."""
     clean_name = _require_non_empty(profile_name, "Profile name")
@@ -44,9 +45,9 @@ def create_profile(
             """
             INSERT INTO server_profiles (
                 profile_name, address, address_key, warehouse, warehouse_key,
-                username, access_token, is_active, auto_sync_on_save, updated_at
+                username, password, access_token, is_active, auto_sync_on_save, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 clean_name,
@@ -55,6 +56,7 @@ def create_profile(
                 clean_wh,
                 clean_wh_key,
                 clean_user,
+                password,
                 access_token,
                 1 if is_active else 0,
                 1 if auto_sync_on_save else 0,
@@ -74,6 +76,7 @@ def update_profile(
     warehouse_key: str,
     username: str,
     auto_sync_on_save: Optional[bool] = None,
+    password: Optional[str] = None,
 ) -> bool:
     """Update an existing server profile's connection fields."""
     clean_name = _require_non_empty(profile_name, "Profile name")
@@ -105,6 +108,9 @@ def update_profile(
     if auto_sync_on_save is not None:
         fields.append("auto_sync_on_save = ?")
         params.append(1 if auto_sync_on_save else 0)
+    if password is not None:
+        fields.append("password = ?")
+        params.append(password)
     params.append(profile_id)
 
     with conn:

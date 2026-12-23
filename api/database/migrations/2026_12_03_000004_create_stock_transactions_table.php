@@ -12,6 +12,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignId('warehouse_id')->constrained('warehouses')->cascadeOnDelete();
             $table->uuid('item_uuid');
+            $table->uuid('bulk_group_uuid')->nullable();
             $table->string('date', 20);
             $table->string('description');
             $table->string('distribution')->nullable();
@@ -28,6 +29,7 @@ return new class extends Migration
 
             $table->foreign('item_uuid')->references('uuid')->on('items')->cascadeOnDelete();
             $table->index(['warehouse_id', 'updated_at']);
+            $table->index(['warehouse_id', 'bulk_group_uuid'], 'idx_stock_trans_wh_bulk');
         });
     }
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class StockTransaction extends Model
@@ -18,6 +19,7 @@ class StockTransaction extends Model
         'uuid',
         'warehouse_id',
         'item_uuid',
+        'bulk_group_uuid',
         'date',
         'description',
         'distribution',
@@ -41,5 +43,10 @@ class StockTransaction extends Model
             'unit_price' => 'float',
             'total_price' => 'float',
         ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 }

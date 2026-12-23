@@ -8,6 +8,7 @@ import {
   softDeleteTransactions,
 } from '../store.js';
 import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
+import { openBulkGroupDetailSheet } from './bulk.js';
 import { openItemFormSheet } from './items.js';
 
 function esc(str) {
@@ -376,6 +377,11 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                       <div class="pwa-trans-left">
                         ${selectMode ? `<input type="checkbox" class="chk-trans" data-uuid="${esc(tr.uuid)}" aria-label="Pilih transaksi" ${checked}>` : ''}
                         <span class="pwa-badge ${isIn ? 'is-in' : 'is-out'}">${isIn ? 'Masuk' : 'Keluar'} ${formatNumberId(qty)}</span>
+                        ${
+                          tr.bulk_group_uuid
+                            ? `<button type="button" class="pwa-badge pwa-badge-bulk btn-open-bulk-group" data-group-uuid="${esc(tr.bulk_group_uuid)}">Massal</button>`
+                            : ''
+                        }
                         <span class="pwa-row-sub pwa-tabular">${esc(formatDateId(tr.date))}</span>
                       </div>
                       ${
@@ -388,6 +394,7 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
                       <div class="pwa-trans-info">
                         <div class="pwa-trans-desc">${esc(tr.description)}</div>
                         ${subInfo ? `<div class="pwa-row-sub">${esc(subInfo)}</div>` : ''}
+                        ${tr.created_by_username ? `<div class="pwa-row-sub">Oleh: ${esc(tr.created_by_username)}</div>` : ''}
                         ${tr.notes ? `<div class="pwa-trans-notes">${esc(tr.notes)}</div>` : ''}
                         ${
                           showPrice
@@ -513,6 +520,15 @@ export async function renderDetailView(container, { itemUuid, state, onBack }) {
       renderDetailView(container, { itemUuid, state, onBack });
     });
   }
+
+  container.querySelectorAll('.btn-open-bulk-group').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openBulkGroupDetailSheet({
+        bulkGroupUuid: btn.dataset.groupUuid,
+        onChanged: () => renderDetailView(container, { itemUuid, state, onBack }),
+      });
+    });
+  });
 
   if (selectMode) {
     const btnDelSelected = container.querySelector('#btn-del-selected');

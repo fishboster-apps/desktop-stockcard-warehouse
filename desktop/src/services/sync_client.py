@@ -237,6 +237,13 @@ class SyncClient:
             params={"limit": limit},
         )
 
+    def get_warehouse_users(self) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/api/v1/warehouse/users",
+            include_auth=True,
+        )
+
     def get_warehouse_trash(self) -> Dict[str, Any]:
         return self._request(
             "GET",

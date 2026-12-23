@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import sqlite3
+import uuid
 from typing import Any, Dict, List, Optional
 
 from src.db.connection import get_connection
@@ -377,6 +378,8 @@ class TransactionService:
         date: str,
         description: str,
         items_data: List[Dict[str, Any]],
+        bulk_group_uuid: Optional[str] = None,
+        created_by_username: Optional[str] = None,
     ) -> List[int]:
         """Record multiple transactions atomically in a single batch.
 
@@ -444,7 +447,13 @@ class TransactionService:
         if not valid_rows:
             raise ValueError("Tidak ada baris transaksi valid untuk disimpan.")
 
-        created_ids = trans_repo.create_transactions_bulk(conn, valid_rows)
+        group_uuid = bulk_group_uuid or str(uuid.uuid4())
+        created_ids = trans_repo.create_transactions_bulk(
+            conn,
+            valid_rows,
+            bulk_group_uuid=group_uuid,
+            created_by_username=created_by_username,
+        )
         if trans_type == "IN":
             for r in valid_rows:
                 if r["_raw_price"] is not None:
@@ -460,3 +469,27 @@ class TransactionService:
                             latest_price=r["unit_price"],
                         )
         return created_ids
+
+    def list_bulk_groups(
+        self,
+        item_type: Optional[str] = None,
+        direction: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List active bulk transaction groups with summary counts and totals."""
+        return trans_repo.list_bulk_groups(
+            self._get_conn(),
+            item_type=item_type,
+            direction=direction,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+    def get_bulk_group_items(self, bulk_group_uuid: str) -> List[Dict[str, Any]]:
+        """Get all active rows belonging to a bulk transaction group."""
+        return trans_repo.get_bulk_group_items(self._get_conn(), bulk_group_uuid)
+
+    def soft_delete_bulk_group(self, bulk_group_uuid: str) -> int:
+        """Atomically delete/soft-delete all active rows in a bulk transaction group."""
+        return trans_repo.soft_delete_bulk_group(self._get_conn(), bulk_group_uuid)

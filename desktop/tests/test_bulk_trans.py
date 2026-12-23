@@ -752,3 +752,57 @@ def test_bulk_dialog_mousewheel_and_single_row_header(tk_root, db_conn, setup_da
     dialog_out.destroy()
 
 
+
+
+def test_bulk_group_uuid_and_atomic_soft_delete(tmp_path):
+    from src.db.connection import init_db
+    from src.db.item_repo import create_item
+    from src.services.trans_service import TransactionService
+
+    conn = init_db(db_path=tmp_path / "bulk_group.db")
+    try:
+        i1 = create_item(conn, "RAW_MATERIAL", "RM-1", "Gula", "kg", latest_price=10000)
+        i2 = create_item(conn, "RAW_MATERIAL", "RM-2", "Garam", "kg", latest_price=5000)
+        svc = TransactionService(conn)
+
+        created_ids = svc.record_bulk(
+            trans_type="IN",
+            date="2026-12-23",
+            description="Pembelian Pagi",
+            items_data=[
+                {"item_id": i1, "qty": 2},
+                {"item_id": i2, "qty": 3},
+            ],
+            created_by_username="budi",
+        )
+        assert len(created_ids) == 2
+
+        t1 = svc.get_transaction(created_ids[0])
+        t2 = svc.get_transaction(created_ids[1])
+        assert t1["bulk_group_uuid"] is not None
+        assert t1["bulk_group_uuid"] == t2["bulk_group_uuid"]
+        assert t1["created_by_username"] == "budi"
+
+        # Single transaction has bulk_group_uuid = None
+        single_id = svc.record_in(i1, "2026-12-23", "Satuan", qty=1)
+        assert svc.get_transaction(single_id)["bulk_group_uuid"] is None
+
+        groups = svc.list_bulk_groups()
+        assert len(groups) == 1
+        assert groups[0]["item_count"] == 2
+        assert groups[0]["total_value"] == 35000.0
+        assert groups[0]["created_by_username"] == "budi"
+
+        # Mark rows as synced, then soft-delete the whole group atomically
+        conn.execute("UPDATE transactions SET sync_status = 'synced' WHERE id IN (?, ?)", tuple(created_ids))
+        conn.commit()
+
+        deleted_count = svc.soft_delete_bulk_group(t1["bulk_group_uuid"])
+        assert deleted_count == 2
+        assert len(svc.list_bulk_groups()) == 0
+        for tid in created_ids:
+            row = conn.execute("SELECT deleted_at, sync_status FROM transactions WHERE id = ?", (tid,)).fetchone()
+            assert row["deleted_at"] is not None
+            assert row["sync_status"] == "pending"
+    finally:
+        conn.close()

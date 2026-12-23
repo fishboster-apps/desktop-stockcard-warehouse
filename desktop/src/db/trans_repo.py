@@ -71,6 +71,8 @@ def create_transaction(
 def create_transactions_bulk(
     conn: sqlite3.Connection,
     rows: List[Dict[str, Any]],
+    bulk_group_uuid: Optional[str] = None,
+    created_by_username: Optional[str] = None,
 ) -> List[int]:
     """Insert multiple transactions atomically in a single transaction block.
 
@@ -82,6 +84,8 @@ def create_transactions_bulk(
 
     cursor = conn.cursor()
     created_ids: List[int] = []
+    group_uuid = _normalize_str(bulk_group_uuid)
+    clean_username = _normalize_str(created_by_username)
 
     with conn:
         for r in rows:
@@ -96,6 +100,8 @@ def create_transactions_bulk(
             float_unit_price = float(r.get("unit_price", 0.0) or 0.0)
             raw_total = r.get("total_price")
             float_total_price = float(raw_total) if raw_total is not None else (float_in + float_out) * float_unit_price
+            row_group = _normalize_str(r.get("bulk_group_uuid")) or group_uuid
+            row_username = _normalize_str(r.get("created_by_username")) or clean_username
 
             if not clean_date:
                 raise ValueError("Transaction date cannot be empty.")
@@ -110,14 +116,16 @@ def create_transactions_bulk(
             cursor.execute(
                 """
                 INSERT INTO transactions (
-                    item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty,
+                    item_id, bulk_group_uuid, created_by_username, date, description, distribution,
+                    exp, batch_no, notes, in_qty, out_qty,
                     unit_price, total_price, uuid, sync_status, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
-                    r["item_id"], clean_date, clean_desc, clean_dist, clean_exp, clean_batch,
-                    clean_notes, float_in, float_out, float_unit_price, float_total_price, trans_uuid, now_utc,
+                    r["item_id"], row_group, row_username, clean_date, clean_desc, clean_dist,
+                    clean_exp, clean_batch, clean_notes, float_in, float_out,
+                    float_unit_price, float_total_price, trans_uuid, now_utc,
                 ),
             )
             created_ids.append(cursor.lastrowid)  # type: ignore[arg-type]
@@ -236,7 +244,7 @@ def get_transaction_by_id(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
+        SELECT id, item_id, bulk_group_uuid, created_by_username, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM transactions
         WHERE id = ?
         """,
@@ -257,7 +265,7 @@ def get_all_transactions_ordered(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
+        SELECT id, item_id, bulk_group_uuid, created_by_username, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM transactions
         WHERE item_id = ?
         ORDER BY date ASC, CASE WHEN in_qty > 0 THEN 0 ELSE 1 END ASC, id ASC
@@ -279,9 +287,9 @@ def get_recent_transactions(
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
+        SELECT id, item_id, bulk_group_uuid, created_by_username, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
         FROM (
-            SELECT id, item_id, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
+            SELECT id, item_id, bulk_group_uuid, created_by_username, date, description, distribution, exp, batch_no, notes, in_qty, out_qty, unit_price, total_price
             FROM transactions
             WHERE item_id = ?
             ORDER BY date DESC, CASE WHEN in_qty > 0 THEN 1 ELSE 0 END DESC, id DESC
@@ -364,3 +372,90 @@ def get_transactions_in_period(
             (item_id, start_date.strip(), end_date.strip()),
         )
     return [dict(row) for row in cursor.fetchall()]
+
+
+def list_bulk_groups(
+    conn: sqlite3.Connection,
+    item_type: Optional[str] = None,
+    direction: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Return summary rows grouped by bulk_group_uuid for active bulk transactions."""
+    where_clauses = ["t.bulk_group_uuid IS NOT NULL", "t.bulk_group_uuid != ''", "t.deleted_at IS NULL"]
+    params: List[Any] = []
+
+    if item_type in ("FINISHED_GOODS", "RAW_MATERIAL"):
+        where_clauses.append("i.type = ?")
+        params.append(item_type)
+    if direction == "IN":
+        where_clauses.append("t.in_qty > 0")
+    elif direction == "OUT":
+        where_clauses.append("t.out_qty > 0")
+    if date_from:
+        where_clauses.append("t.date >= ?")
+        params.append(date_from.strip())
+    if date_to:
+        where_clauses.append("t.date <= ?")
+        params.append(date_to.strip())
+
+    where_sql = " AND ".join(where_clauses)
+    rows = conn.execute(
+        f"""
+        SELECT
+            t.bulk_group_uuid,
+            MAX(t.date) AS date,
+            CASE WHEN SUM(t.in_qty) > 0 THEN 'IN' ELSE 'OUT' END AS direction,
+            MAX(i.type) AS item_type,
+            MAX(t.description) AS description,
+            MAX(t.distribution) AS distribution,
+            COUNT(*) AS item_count,
+            COALESCE(SUM(CASE WHEN i.type = 'RAW_MATERIAL' THEN t.total_price ELSE 0 END), 0) AS total_value,
+            MAX(t.created_by_username) AS created_by_username,
+            MAX(t.updated_at) AS updated_at
+        FROM transactions t
+        JOIN items i ON i.id = t.item_id
+        WHERE {where_sql}
+        GROUP BY t.bulk_group_uuid
+        ORDER BY MAX(t.date) DESC, MAX(t.id) DESC
+        """,
+        tuple(params),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_bulk_group_items(
+    conn: sqlite3.Connection,
+    bulk_group_uuid: str,
+) -> List[Dict[str, Any]]:
+    """Return all active transaction rows belonging to a bulk_group_uuid with item info."""
+    rows = conn.execute(
+        """
+        SELECT
+            t.id, t.item_id, t.bulk_group_uuid, t.created_by_username,
+            t.date, t.description, t.distribution, t.exp, t.batch_no, t.notes,
+            t.in_qty, t.out_qty, t.unit_price, t.total_price, t.sync_status,
+            i.code AS item_code, i.name AS item_name, i.unit AS item_unit, i.type AS item_type
+        FROM transactions t
+        JOIN items i ON i.id = t.item_id
+        WHERE t.bulk_group_uuid = ? AND t.deleted_at IS NULL
+        ORDER BY i.name ASC, t.id ASC
+        """,
+        (bulk_group_uuid,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def soft_delete_bulk_group(
+    conn: sqlite3.Connection,
+    bulk_group_uuid: str,
+) -> int:
+    """Atomically delete/soft-delete all active rows in a bulk_group_uuid."""
+    rows = conn.execute(
+        "SELECT id FROM transactions WHERE bulk_group_uuid = ? AND deleted_at IS NULL",
+        (bulk_group_uuid,),
+    ).fetchall()
+    ids = [int(r["id"]) for r in rows]
+    if not ids:
+        return 0
+    return delete_transactions(conn, ids)

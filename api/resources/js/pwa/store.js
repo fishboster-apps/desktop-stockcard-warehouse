@@ -1,4 +1,4 @@
-import { commitAtomic, getAll, getByIndex } from './db.js';
+import { commitAtomic, getAll, getByIndex, getMeta } from './db.js';
 
 export function newUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -156,6 +156,8 @@ export async function saveTransaction(payload, existingUuid = null) {
   const record = {
     uuid: existing ? existing.uuid : newUuid(),
     item_uuid: item.uuid,
+    bulk_group_uuid: existing ? existing.bulk_group_uuid ?? null : null,
+    created_by_username: existing ? existing.created_by_username ?? null : (await getMeta('session_info'))?.username || null,
     date: payload.date,
     description: (payload.description || '').trim(),
     distribution: (payload.distribution || '').trim() || null,
@@ -183,9 +185,11 @@ export async function saveTransaction(payload, existingUuid = null) {
 }
 
 export async function saveBulkTransactions(rows) {
-  const items = await getAll('items');
+  const [items, sessionInfo] = await Promise.all([getAll('items'), getMeta('session_info')]);
   const itemMap = new Map(items.map((it) => [it.uuid, it]));
   const now = nowIso();
+  const bulkGroupUuid = newUuid();
+  const createdByUsername = sessionInfo?.username || null;
 
   const transToSave = [];
   const itemsToUpdate = new Map();
@@ -203,6 +207,8 @@ export async function saveBulkTransactions(rows) {
     transToSave.push({
       uuid: newUuid(),
       item_uuid: item.uuid,
+      bulk_group_uuid: row.bulk_group_uuid || bulkGroupUuid,
+      created_by_username: row.created_by_username || createdByUsername,
       date: row.date,
       description: (row.description || '').trim(),
       distribution: (row.distribution || '').trim() || null,
@@ -242,6 +248,94 @@ export async function softDeleteTransactions(uuids) {
     .map((tr) => ({ ...tr, deleted_at: now, updated_at: now, is_dirty: 1 }));
 
   await putMany('transactions', updated);
+}
+
+export async function getBulkGroups({ direction = 'ALL', type = 'ALL' } = {}) {
+  const [items, transactions] = await Promise.all([getAll('items'), getAll('transactions')]);
+  const itemMap = new Map(items.map((it) => [it.uuid, it]));
+  const groupsMap = new Map();
+
+  for (const tr of transactions) {
+    if (tr.deleted_at || !tr.bulk_group_uuid) continue;
+    const item = itemMap.get(tr.item_uuid);
+    const itemType = item?.type || 'FINISHED_GOODS';
+    const isIn = Number(tr.in_qty) > 0;
+    const dir = isIn ? 'IN' : 'OUT';
+
+    if (direction !== 'ALL' && dir !== direction) continue;
+    if (type !== 'ALL' && itemType !== type) continue;
+
+    let grp = groupsMap.get(tr.bulk_group_uuid);
+    if (!grp) {
+      grp = {
+        bulk_group_uuid: tr.bulk_group_uuid,
+        date: tr.date || '',
+        direction: dir,
+        item_type: itemType,
+        description: tr.description || '',
+        distribution: tr.distribution || '',
+        item_count: 0,
+        total_value: 0,
+        created_by_username: tr.created_by_username || null,
+        updated_at: tr.updated_at || '',
+      };
+      groupsMap.set(tr.bulk_group_uuid, grp);
+    }
+
+    grp.item_count += 1;
+    if (itemType === 'RAW_MATERIAL') {
+      grp.total_value += Number(tr.total_price) || 0;
+    }
+    if ((tr.updated_at || '') > grp.updated_at) {
+      grp.updated_at = tr.updated_at || '';
+    }
+    if (!grp.created_by_username && tr.created_by_username) {
+      grp.created_by_username = tr.created_by_username;
+    }
+  }
+
+  return Array.from(groupsMap.values()).sort((a, b) => {
+    const dateCmp = (b.date || '').localeCompare(a.date || '');
+    if (dateCmp !== 0) return dateCmp;
+    return (b.updated_at || '').localeCompare(a.updated_at || '');
+  });
+}
+
+export async function getBulkGroupTransactions(bulkGroupUuid) {
+  if (!bulkGroupUuid) return [];
+  const [items, transactions] = await Promise.all([
+    getAll('items'),
+    getByIndex('transactions', 'bulk_group_uuid', bulkGroupUuid),
+  ]);
+  const itemMap = new Map(items.map((it) => [it.uuid, it]));
+
+  return transactions
+    .filter((tr) => !tr.deleted_at)
+    .map((tr) => {
+      const item = itemMap.get(tr.item_uuid);
+      return {
+        ...tr,
+        item_name: item?.name || '(Barang tidak ditemukan)',
+        item_code: item?.code || null,
+        item_unit: item?.unit || null,
+        item_type: item?.type || 'FINISHED_GOODS',
+      };
+    })
+    .sort((a, b) => (a.item_name || '').localeCompare(b.item_name || '', 'id'));
+}
+
+export async function softDeleteBulkGroup(bulkGroupUuid) {
+  if (!bulkGroupUuid) return 0;
+  const transactions = await getByIndex('transactions', 'bulk_group_uuid', bulkGroupUuid);
+  const now = nowIso();
+  const updated = transactions
+    .filter((tr) => !tr.deleted_at)
+    .map((tr) => ({ ...tr, deleted_at: now, updated_at: now, is_dirty: 1 }));
+
+  if (updated.length > 0) {
+    await commitAtomic({ transactions: updated });
+  }
+  return updated.length;
 }
 
 export async function getSummaryMetrics(yearMonth) {

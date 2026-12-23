@@ -44,6 +44,7 @@ from src.ui.trans_dialog import (
     confirm_delete_transactions,
 )
 from src.ui.bulk_trans_dialog import BulkTransactionDialog
+from src.ui.bulk_history_dialog import BulkHistoryDialog
 
 SEARCH_PLACEHOLDER = "🔍  Cari kode atau nama item..."
 
@@ -356,7 +357,17 @@ class MainWindow(ttk.Frame):
             style="Action.TButton",
             command=self._on_bulk_input_out,
         )
-        self.btn_bulk_out.pack(side="left", fill="y")
+        self.btn_bulk_out.pack(side="left", fill="y", padx=(0, 6))
+
+        self.btn_bulk_history = ttk.Button(
+            action_btn_box,
+            text="📜",
+            width=3,
+            style="Action.TButton",
+            command=self._on_bulk_history,
+        )
+        self.btn_bulk_history.pack(side="left", fill="y")
+        self._attach_tooltip(self.btn_bulk_history, "Riwayat Input Massal")
 
         # Compatibility alias for tests and legacy callers
         self.btn_bulk = self.btn_bulk_in
@@ -525,6 +536,26 @@ class MainWindow(ttk.Frame):
         self.btn_page_last.pack(side="left")
 
     def _build_bottom_bar(self, parent: ttk.Frame) -> None:
+        self.btn_server = ttk.Button(
+            parent,
+            text="🌐",
+            width=3,
+            style="Action.TButton",
+            command=self._on_server_click,
+        )
+        self.btn_server.pack(side="left", padx=(0, 6))
+        self._attach_tooltip(self.btn_server, "Pengaturan Koneksi Server")
+
+        self.btn_sync = ttk.Button(
+            parent,
+            text="🔄",
+            width=3,
+            style="Action.TButton",
+            command=self._on_sync_click,
+        )
+        self.btn_sync.pack(side="left", padx=(0, 8))
+        self._attach_tooltip(self.btn_sync, "Sinkronisasi Data")
+
         self.status_lbl = ttk.Label(parent, text="Siap", font=FONT_BODY, foreground="#666666")
         self.status_lbl.pack(side="left")
 
@@ -540,26 +571,6 @@ class MainWindow(ttk.Frame):
         # Right side system tools (Clean, 10 pt buttons)
         sys_btn_box = ttk.Frame(parent)
         sys_btn_box.pack(side="right")
-
-        self.btn_server = ttk.Button(
-            sys_btn_box,
-            text="🌐",
-            width=3,
-            style="Action.TButton",
-            command=self._on_server_click,
-        )
-        self.btn_server.pack(side="left", padx=(0, 6))
-        self._attach_tooltip(self.btn_server, "Pengaturan Koneksi Server")
-
-        self.btn_sync = ttk.Button(
-            sys_btn_box,
-            text="🔄",
-            width=3,
-            style="Action.TButton",
-            command=self._on_sync_click,
-        )
-        self.btn_sync.pack(side="left", padx=(0, 6))
-        self._attach_tooltip(self.btn_sync, "Sinkronisasi Data")
 
         self.btn_dashboard = ttk.Button(
             sys_btn_box,
@@ -587,11 +598,13 @@ class MainWindow(ttk.Frame):
 
         backup_btn = ttk.Button(
             sys_btn_box,
-            text="💾 Backup Database",
+            text="💾",
+            width=3,
             style="Action.TButton",
             command=self._on_backup_click,
         )
         backup_btn.pack(side="left")
+        self._attach_tooltip(backup_btn, "Backup Database")
         self._update_sync_status_label()
 
     # --------------------------------------------------------------------------
@@ -1010,6 +1023,15 @@ class MainWindow(ttk.Frame):
         elif count == 1:
             self.edit_trans_btn.config(state="normal")
             self.del_trans_btn.config(state="normal", text="🗑 Hapus Transaksi")
+            tr_info = self.trans_service.get_transaction(int(selected[0]))
+            if tr_info and not self._sync_running:
+                tags: List[str] = []
+                if tr_info.get("bulk_group_uuid"):
+                    tags.append("Massal")
+                if tr_info.get("created_by_username"):
+                    tags.append(f"Oleh: {tr_info['created_by_username']}")
+                if tags:
+                    self.status_lbl.config(text=" • ".join(tags))
         else:
             self.edit_trans_btn.config(state="disabled")
             self.del_trans_btn.config(state="normal", text=f"🗑 Hapus ({count} Transaksi)")
@@ -1119,6 +1141,13 @@ class MainWindow(ttk.Frame):
 
     def _on_bulk_input_out(self) -> None:
         self._on_bulk_input(trans_type="OUT")
+
+    def _on_bulk_history(self) -> None:
+        BulkHistoryDialog(
+            parent=self.parent,
+            trans_service=self.trans_service,
+            on_changed=self._after_trans_change,
+        )
 
     def _on_bulk_input(self, trans_type: str = "IN") -> None:
         all_items = self.item_service.list_items_by_type(self.active_tab)
@@ -1380,6 +1409,7 @@ class MainWindow(ttk.Frame):
             "btn_out",
             "btn_bulk_in",
             "btn_bulk_out",
+            "btn_bulk_history",
             "edit_trans_btn",
             "del_trans_btn",
         )

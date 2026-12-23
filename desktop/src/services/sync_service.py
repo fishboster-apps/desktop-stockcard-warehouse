@@ -93,9 +93,16 @@ class SyncService:
         else:
             self._report(progress_callback, 50, "Mengambil pembaruan dari server...")
 
-        # 3. Pull from server (buffer all pages before atomic local apply + advancing last_sync_at)
+        # 3. Pull from server
+        #    - Initial pull (last_sync_at empty) or one-time v6 username backfill: commit per page
+        #    - Delta pull (normal sync): buffer all pages before atomic local apply
         profile = get_profile_by_id(self.conn, self.profile_id)
-        since = shift_since_back(profile["last_sync_at"]) if profile else None
+        last_sync_at = profile["last_sync_at"] if profile else None
+        username_backfilled = int(profile.get("username_backfilled") or 0) if profile else 1
+        needs_username_backfill = bool(profile) and username_backfilled == 0 and self._has_missing_synced_usernames()
+
+        since = None if (not last_sync_at or needs_username_backfill) else shift_since_back(last_sync_at)
+        commit_per_page = since is None
         page = 1
         first_server_time: Optional[str] = None
         all_server_items: List[Dict[str, Any]] = []
@@ -113,8 +120,14 @@ class SyncService:
             if first_server_time is None and pull_resp.get("server_time"):
                 first_server_time = pull_resp["server_time"]
 
-            all_server_items.extend(server_items)
-            all_server_trans.extend(server_trans)
+            if commit_per_page:
+                with self.db_lock:
+                    applied_items, applied_trans = self._apply_pulled_batch(server_items, server_trans)
+                    result.pulled_items += applied_items
+                    result.pulled_transactions += applied_trans
+            else:
+                all_server_items.extend(server_items)
+                all_server_trans.extend(server_trans)
 
             has_more = bool(pull_resp.get("has_more", False))
             pct = 90 if has_more else 95
@@ -124,16 +137,35 @@ class SyncService:
             page += 1
 
         with self.db_lock:
-            applied_items, applied_trans = self._apply_pulled_batch(all_server_items, all_server_trans)
-            result.pulled_items = applied_items
-            result.pulled_transactions = applied_trans
+            if not commit_per_page:
+                applied_items, applied_trans = self._apply_pulled_batch(all_server_items, all_server_trans)
+                result.pulled_items = applied_items
+                result.pulled_transactions = applied_trans
 
             if first_server_time:
                 update_profile_sync_state(self.conn, self.profile_id, last_sync_at=first_server_time)
                 result.server_time = first_server_time
 
+            if commit_per_page and profile:
+                with self.conn:
+                    self.conn.execute(
+                        "UPDATE server_profiles SET username_backfilled = 1 WHERE id = ?",
+                        (self.profile_id,),
+                    )
+
         self._report(progress_callback, 100, "Sinkronisasi selesai.")
         return result
+
+    def _has_missing_synced_usernames(self) -> bool:
+        row = self.conn.execute(
+            """
+            SELECT 1 FROM transactions
+            WHERE sync_status = 'synced'
+              AND (created_by_username IS NULL OR created_by_username = '')
+            LIMIT 1
+            """
+        ).fetchone()
+        return row is not None
 
     def _get_pending_items(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
@@ -149,7 +181,7 @@ class SyncService:
     def _get_pending_transactions(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             """
-            SELECT t.uuid, i.uuid AS item_uuid, t.date, t.description,
+            SELECT t.uuid, i.uuid AS item_uuid, t.bulk_group_uuid, t.date, t.description,
                    t.distribution, t.exp, t.batch_no, t.notes,
                    t.in_qty, t.out_qty, t.unit_price, t.total_price, t.updated_at, t.deleted_at
             FROM transactions t
@@ -230,20 +262,30 @@ class SyncService:
 
             for tr in transactions:
                 existing_tr = self.conn.execute(
-                    "SELECT id, updated_at FROM transactions WHERE uuid = ?",
+                    "SELECT id, updated_at, sync_status, bulk_group_uuid, created_by_username FROM transactions WHERE uuid = ?",
                     (tr["uuid"],),
                 ).fetchone()
+                incoming_username = tr.get("username") or tr.get("created_by_username")
                 if existing_tr:
                     if str(tr["updated_at"]) > str(existing_tr["updated_at"] or ""):
+                        merged_bulk_uuid = (
+                            tr["bulk_group_uuid"]
+                            if "bulk_group_uuid" in tr
+                            else existing_tr["bulk_group_uuid"]
+                        )
+                        merged_username = incoming_username or existing_tr["created_by_username"]
                         self.conn.execute(
                             """
                             UPDATE transactions
-                            SET date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?,
+                            SET bulk_group_uuid = ?, created_by_username = ?,
+                                date = ?, description = ?, distribution = ?, exp = ?, batch_no = ?,
                                 notes = ?, in_qty = ?, out_qty = ?, unit_price = ?, total_price = ?,
                                 sync_status = 'synced', updated_at = ?, deleted_at = ?
                             WHERE id = ?
                             """,
                             (
+                                merged_bulk_uuid,
+                                merged_username,
                                 tr["date"],
                                 tr["description"],
                                 tr.get("distribution"),
@@ -260,6 +302,16 @@ class SyncService:
                             ),
                         )
                         applied_trans += 1
+                    elif (
+                        existing_tr["sync_status"] == "synced"
+                        and not existing_tr["created_by_username"]
+                        and incoming_username
+                    ):
+                        # Read-only backfill for existing synced rows upgraded from older Desktop versions
+                        self.conn.execute(
+                            "UPDATE transactions SET created_by_username = ? WHERE id = ?",
+                            (incoming_username, existing_tr["id"]),
+                        )
                     continue
 
                 item_row = self.conn.execute(
@@ -272,13 +324,16 @@ class SyncService:
                 self.conn.execute(
                     """
                     INSERT INTO transactions (
-                        item_id, date, description, distribution, exp, batch_no,
+                        item_id, bulk_group_uuid, created_by_username,
+                        date, description, distribution, exp, batch_no,
                         notes, in_qty, out_qty, unit_price, total_price, uuid, sync_status, updated_at, deleted_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?)
                     """,
                     (
                         item_row["id"],
+                        tr.get("bulk_group_uuid"),
+                        incoming_username,
                         tr["date"],
                         tr["description"],
                         tr.get("distribution"),

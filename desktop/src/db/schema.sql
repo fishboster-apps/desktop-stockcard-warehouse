@@ -23,6 +23,8 @@ WHERE code IS NOT NULL AND code != '';
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER NOT NULL,
+    bulk_group_uuid TEXT,
+    created_by_username TEXT,
     date TEXT NOT NULL,
     description TEXT NOT NULL,
     distribution TEXT,
@@ -63,9 +65,11 @@ CREATE TABLE IF NOT EXISTS server_profiles (
     warehouse TEXT NOT NULL,
     warehouse_key TEXT NOT NULL,
     username TEXT NOT NULL,
+    password TEXT,
     access_token TEXT,
     is_active INTEGER NOT NULL DEFAULT 0,
     auto_sync_on_save INTEGER NOT NULL DEFAULT 0,
+    username_backfilled INTEGER NOT NULL DEFAULT 0,
     last_sync_at TEXT,
     updated_at TEXT NOT NULL
 );

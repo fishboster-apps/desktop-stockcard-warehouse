@@ -1,6 +1,6 @@
 # PRD v5: Conscious Auto-Sync (Save → Push + Pull) & Offline-First Terkendali
 
-> **Versi:** `v5.0` · **Status:** Implemented — Menunggu verifikasi E2E lintas perangkat & deploy Hostinger.  
+> **Versi:** `v4.1.0` *(SemVer — dokumen `PRD-v5`)* · **Status:** Implemented — Menunggu verifikasi E2E lintas perangkat & deploy Hostinger.  
 > **Dukungan Versi Sebelumnya:** Mendukung penuh **v2 – v4** (`.exe` v2/v3/v4 tetap aman; **nol perubahan skema MySQL Server** & API).  
 > **Prinsip Inti:** *Local-first durability, conscious visible sync, zero silent failure, zero idle polling.*
 

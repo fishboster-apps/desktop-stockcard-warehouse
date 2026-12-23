@@ -89,6 +89,8 @@ class ServerDialog(tk.Toplevel):
         self.btn_trash.pack(side="left", padx=(0, 6))
         self.btn_logs = ttk.Button(tools_frame, text="📜 Riwayat", style="Action.TButton", command=self._open_logs_dialog)
         self.btn_logs.pack(side="left", padx=(0, 6))
+        self.btn_users = ttk.Button(tools_frame, text="👥 Pengguna", style="Action.TButton", command=self._open_users_dialog)
+        self.btn_users.pack(side="left", padx=(0, 6))
         self.btn_open_web = ttk.Button(tools_frame, text="🌐 Buka Web", style="Action.TButton", command=self._open_web_pairing_dialog)
         self.btn_open_web.pack(side="left")
         ttk.Button(tools_frame, text="Tutup", style="Action.TButton", command=self.destroy).pack(side="right")
@@ -130,8 +132,10 @@ class ServerDialog(tk.Toplevel):
         # Auth Action Buttons
         btn_frame = ttk.Frame(right)
         btn_frame.pack(fill="x")
-        ttk.Button(btn_frame, text="Login & Aktifkan", style="AccentIn.TButton", command=lambda: self._authenticate(is_register=False)).pack(side="left", padx=(0, 8))
-        ttk.Button(btn_frame, text="Register Akun Baru", style="Action.TButton", command=lambda: self._authenticate(is_register=True)).pack(side="left")
+        self.btn_login = ttk.Button(btn_frame, text="Login & Aktifkan", style="AccentIn.TButton", command=lambda: self._authenticate(is_register=False))
+        self.btn_login.pack(side="left", padx=(0, 8))
+        self.btn_register = ttk.Button(btn_frame, text="Register Akun Baru", style="Action.TButton", command=lambda: self._authenticate(is_register=True))
+        self.btn_register.pack(side="left")
 
         self._update_warehouse_tools_state()
 
@@ -171,7 +175,7 @@ class ServerDialog(tk.Toplevel):
         self.var_warehouse.set(p["warehouse"])
         self.var_warehouse_key.set(p["warehouse_key"])
         self.var_username.set(p["username"])
-        self.var_password.set("")
+        self.var_password.set(p.get("password") or "")
         self.var_auto_sync.set(bool(p.get("auto_sync_on_save", 0)))
         self._update_warehouse_tools_state()
 
@@ -221,6 +225,14 @@ class ServerDialog(tk.Toplevel):
             messagebox.showwarning("Data Kurang", "Semua field termasuk password wajib diisi.", parent=self)
             return
 
+        if is_register:
+            if not messagebox.askyesno(
+                "Konfirmasi Register",
+                f"Daftarkan akun baru '{user}' pada gudang '{wh}'?",
+                parent=self,
+            ):
+                return
+
         client = SyncClient(addr, addr_key)
         try:
             if is_register:
@@ -245,6 +257,7 @@ class ServerDialog(tk.Toplevel):
                 access_token=token,
                 is_active=True,
                 auto_sync_on_save=auto_sync_val,
+                password=pwd,
             )
         else:
             pid = self.selected_profile_id
@@ -258,6 +271,7 @@ class ServerDialog(tk.Toplevel):
                 wh_key,
                 user,
                 auto_sync_on_save=auto_sync_val,
+                password=pwd,
             )
             set_active_profile(self.conn, pid)
             update_profile_sync_state(self.conn, pid, access_token=token)
@@ -291,15 +305,22 @@ class ServerDialog(tk.Toplevel):
         if hasattr(self, "btn_delete_profile"):
             self.btn_delete_profile.config(state=del_state)
 
-        state = "normal" if self._get_selected_connected_profile() else "disabled"
+        connected = self._get_selected_connected_profile() is not None
+        state = "normal" if connected else "disabled"
         if hasattr(self, "chk_auto_sync"):
             self.chk_auto_sync.config(state=state)
         if hasattr(self, "btn_trash"):
             self.btn_trash.config(state=state)
         if hasattr(self, "btn_logs"):
             self.btn_logs.config(state=state)
+        if hasattr(self, "btn_users"):
+            self.btn_users.config(state=state)
         if hasattr(self, "btn_open_web"):
             self.btn_open_web.config(state=state)
+        if hasattr(self, "btn_login"):
+            self.btn_login.config(text="Login Ulang" if self.selected_profile_id is not None else "Login & Aktifkan")
+        if hasattr(self, "btn_register"):
+            self.btn_register.config(state="disabled" if connected else "normal")
 
     def _open_trash_dialog(self) -> None:
         profile = self._get_selected_connected_profile()
@@ -378,6 +399,60 @@ class ServerDialog(tk.Toplevel):
             listbox.insert(tk.END, f"{ts} | {lg.get('username', '-')} | {lg.get('summary', '')}")
 
         ttk.Button(win, text="Tutup", command=win.destroy).pack(pady=(0, 10))
+
+    def _open_users_dialog(self) -> None:
+        profile = self._get_selected_connected_profile()
+        if not profile:
+            return
+        client = SyncClient(profile["address"], profile["address_key"], access_token=profile["access_token"])
+        try:
+            data = client.get_warehouse_users()
+        except SyncClientError as exc:
+            messagebox.showerror("Gagal Memuat Pengguna", str(exc), parent=self)
+            return
+
+        dlg = tk.Toplevel(self)
+        dlg.title(f"Pengguna Gudang — {profile['warehouse']}")
+        dlg.geometry("560x360")
+        dlg.transient(self)
+        dlg.grab_set()
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+
+        wrap = ttk.Frame(dlg, padding=12)
+        wrap.pack(fill="both", expand=True)
+
+        footer = ttk.Frame(wrap)
+        footer.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(footer, text="Tutup", style="Action.TButton", command=dlg.destroy).pack(side="right")
+
+        tree = ttk.Treeview(
+            wrap,
+            columns=("username", "tokens", "web", "created"),
+            show="headings",
+        )
+        tree.heading("username", text="Username")
+        tree.heading("tokens", text="Token Desktop")
+        tree.heading("web", text="Sesi Web")
+        tree.heading("created", text="Terdaftar")
+
+        tree.column("username", width=160, anchor="w")
+        tree.column("tokens", width=105, anchor="center")
+        tree.column("web", width=95, anchor="center")
+        tree.column("created", width=140, anchor="center")
+
+        for u in data.get("users", []):
+            created = str(u.get("created_at") or "")[:10] or "-"
+            tree.insert(
+                "",
+                "end",
+                values=(
+                    u.get("username", "-"),
+                    int(u.get("active_tokens_count", 0)),
+                    int(u.get("active_web_sessions_count", 0)),
+                    created,
+                ),
+            )
+        tree.pack(fill="both", expand=True)
 
     def _open_web_pairing_dialog(self) -> None:
         profile = self._get_selected_connected_profile()

@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Item;
 use App\Models\StockTransaction;
+use App\Models\User;
 use App\Models\WarehouseLog;
+use App\Models\WebSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -32,6 +34,35 @@ class WarehouseController extends Controller
             ]);
 
         return response()->json(['logs' => $logs]);
+    }
+
+    public function users(Request $request): JsonResponse
+    {
+        $warehouseId = $request->user()->warehouse_id;
+        $cutoff = now()->subDays(30);
+
+        $users = User::where('warehouse_id', $warehouseId)
+            ->orderBy('username')
+            ->get(['id', 'username', 'name', 'created_at'])
+            ->map(function (User $u) use ($warehouseId, $cutoff) {
+                $activeTokens = $u->tokens()->count();
+                $activeWebSessions = WebSession::where('warehouse_id', $warehouseId)
+                    ->where('user_id', $u->id)
+                    ->whereNull('revoked_at')
+                    ->where('last_active_at', '>=', $cutoff)
+                    ->count();
+
+                return [
+                    'id' => $u->id,
+                    'username' => $u->username,
+                    'name' => $u->name,
+                    'created_at' => $u->created_at?->toIso8601String(),
+                    'active_tokens_count' => $activeTokens,
+                    'active_web_sessions_count' => $activeWebSessions,
+                ];
+            });
+
+        return response()->json(['users' => $users]);
     }
 
     public function trash(Request $request): JsonResponse

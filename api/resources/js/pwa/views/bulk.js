@@ -1,5 +1,249 @@
-import { getActiveItemsWithBalance, saveBulkTransactions } from '../store.js';
+import {
+  formatCurrencyId,
+  formatNumberId,
+  getActiveItemsWithBalance,
+  getBulkGroups,
+  getBulkGroupTransactions,
+  saveBulkTransactions,
+  softDeleteBulkGroup,
+} from '../store.js';
 import { runSaveWithOptionalSync, showToast, updateConnectionAndGate } from '../sync.js';
+
+function formatDateIdShort(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateStr || '');
+}
+
+const ICON_CLOSE_SHEET = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18"></path>
+    <path d="m6 6 12 12"></path>
+  </svg>
+`;
+
+export async function openBulkGroupDetailSheet({ bulkGroupUuid, onChanged = null, onBackToHistory = null } = {}) {
+  const existingSheet = document.getElementById('pwa-sheet-overlay');
+  if (existingSheet) existingSheet.remove();
+
+  const rows = await getBulkGroupTransactions(bulkGroupUuid);
+  const first = rows[0] || null;
+  const isRaw = first?.item_type === 'RAW_MATERIAL';
+  const isIn = first ? Number(first.in_qty) > 0 : true;
+  const totalValue = isRaw ? rows.reduce((sum, r) => sum + (Number(r.total_price) || 0), 0) : 0;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'pwa-sheet-overlay';
+  overlay.className = 'pwa-sheet-overlay';
+  overlay.innerHTML = `
+    <section class="pwa-sheet" role="dialog" aria-modal="true" aria-labelledby="bulk-detail-title">
+      <div class="pwa-sheet-handle" aria-hidden="true"><span></span></div>
+      <header class="pwa-sheet-header pwa-sheet-header-top">
+        <div class="pwa-sheet-head-meta">
+          <div class="pwa-sheet-title-row">
+            <h2 class="pwa-sheet-title" id="bulk-detail-title">Detail Rombongan</h2>
+            ${first ? `<span class="pwa-pill ${isIn ? 'is-in' : 'is-out'}">${isIn ? 'Masuk' : 'Keluar'}</span>` : ''}
+          </div>
+          ${
+            first
+              ? `<div class="pwa-row-sub pwa-tabular">${esc(formatDateIdShort(first.date))} · ${esc(first.description)}${first.created_by_username ? ` · Oleh: ${esc(first.created_by_username)}` : ''}</div>`
+              : ''
+          }
+        </div>
+        <button type="button" class="pwa-icon-btn pwa-sheet-close" id="sheet-close" aria-label="Tutup">
+          ${ICON_CLOSE_SHEET}
+        </button>
+      </header>
+      <div class="pwa-sheet-body">
+        ${
+          rows.length === 0
+            ? '<div class="pwa-empty">Rombongan ini sudah tidak memiliki baris aktif.</div>'
+            : `
+          ${
+            isRaw && totalValue > 0
+              ? `<div class="pwa-submeta pwa-tabular" style="margin-bottom: 8px;">Total nilai: <strong>${formatCurrencyId(totalValue)}</strong></div>`
+              : ''
+          }
+          <div class="pwa-list">
+            ${rows
+              .map((r) => {
+                const qty = Number(r.in_qty) > 0 ? r.in_qty : r.out_qty;
+                const unit = r.item_unit ? ` ${r.item_unit}` : '';
+                const sub = [
+                  r.batch_no ? `Batch: ${r.batch_no}` : '',
+                  isRaw && r.exp ? `Exp: ${r.exp}` : !isRaw && r.distribution ? `Distribusi: ${r.distribution}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                return `
+                  <div class="pwa-row pwa-item-card" style="cursor: default;">
+                    <div class="pwa-item-info">
+                      <div class="pwa-item-name">${esc(r.item_name)}</div>
+                      ${sub ? `<div class="pwa-row-sub">${esc(sub)}</div>` : ''}
+                    </div>
+                    <div class="pwa-item-bal pwa-tabular">
+                      ${formatNumberId(qty)}<span class="pwa-unit">${esc(unit)}</span>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        }
+      </div>
+      <footer class="pwa-sheet-footer" style="display: flex; gap: 8px;">
+        ${onBackToHistory ? `<button type="button" class="btn btn-secondary" id="btn-bulk-back">Kembali</button>` : ''}
+        ${
+          rows.length > 0
+            ? `<button type="button" class="btn btn-danger pwa-btn-block" id="btn-del-bulk-group" data-requires-sync-unlocked>Hapus Rombongan (${rows.length})</button>`
+            : `<button type="button" class="btn btn-secondary pwa-btn-block" id="btn-bulk-close-empty">Tutup</button>`
+        }
+      </footer>
+    </section>
+  `;
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('#sheet-close').addEventListener('click', close);
+  overlay.querySelector('#btn-bulk-close-empty')?.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay && !window.__pwaIsSyncing) close();
+  });
+  overlay.querySelector('#btn-bulk-back')?.addEventListener('click', () => {
+    close();
+    onBackToHistory();
+  });
+
+  const btnDelGroup = overlay.querySelector('#btn-del-bulk-group');
+  if (btnDelGroup) {
+    btnDelGroup.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+    btnDelGroup.addEventListener('click', async () => {
+      if (window.__pwaIsSyncing || window.__pwaSyncLocked) return;
+      if (!confirm(`Hapus ${rows.length} transaksi dari rombongan ini?`)) return;
+      btnDelGroup.disabled = true;
+      btnDelGroup.textContent = 'Menyimpan...';
+      let outcome = null;
+      try {
+        outcome = await runSaveWithOptionalSync(() => softDeleteBulkGroup(bulkGroupUuid), {
+          onSyncStart: () => {
+            btnDelGroup.disabled = true;
+            btnDelGroup.textContent = 'Menyimpan & sinkron...';
+          },
+          onSyncEnd: () => {
+            btnDelGroup.textContent = `Hapus Rombongan (${rows.length})`;
+            btnDelGroup.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+          },
+        });
+      } catch (err) {
+        showToast(err?.message || 'Gagal menghapus rombongan');
+        btnDelGroup.textContent = `Hapus Rombongan (${rows.length})`;
+        btnDelGroup.disabled = Boolean(window.__pwaSyncLocked || window.__pwaIsSyncing);
+        return;
+      }
+      close();
+      if (outcome?.error?.code === 'auth') return;
+      if (onChanged) await onChanged();
+    });
+  }
+}
+
+export async function openBulkHistorySheet({ onChanged = null } = {}) {
+  const existingSheet = document.getElementById('pwa-sheet-overlay');
+  if (existingSheet) existingSheet.remove();
+
+  let filterDir = 'ALL';
+  let filterType = 'ALL';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'pwa-sheet-overlay';
+  overlay.className = 'pwa-sheet-overlay';
+  overlay.innerHTML = `
+    <section class="pwa-sheet" role="dialog" aria-modal="true" aria-labelledby="bulk-hist-title">
+      <div class="pwa-sheet-handle" aria-hidden="true"><span></span></div>
+      <header class="pwa-sheet-header">
+        <h2 class="pwa-sheet-title" id="bulk-hist-title">Riwayat Input Massal</h2>
+        <button type="button" class="pwa-icon-btn pwa-sheet-close" id="sheet-close" aria-label="Tutup">
+          ${ICON_CLOSE_SHEET}
+        </button>
+      </header>
+      <div class="pwa-sheet-body">
+        <div class="pwa-toolbar-row" style="margin-bottom: 10px;">
+          <select id="bh-dir" aria-label="Filter arah">
+            <option value="ALL">Semua Arah</option>
+            <option value="IN">Masuk</option>
+            <option value="OUT">Keluar</option>
+          </select>
+          <select id="bh-type" aria-label="Filter tipe">
+            <option value="ALL">Semua Tipe</option>
+            <option value="FINISHED_GOODS">Produk Jadi</option>
+            <option value="RAW_MATERIAL">Bahan Baku</option>
+          </select>
+        </div>
+        <div id="bh-list" class="pwa-list"></div>
+      </div>
+    </section>
+  `;
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('#sheet-close').addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+
+  const listEl = overlay.querySelector('#bh-list');
+  const renderGroups = async () => {
+    const groups = await getBulkGroups({ direction: filterDir, type: filterType });
+    if (groups.length === 0) {
+      listEl.innerHTML = '<div class="pwa-empty">Belum ada riwayat input massal.</div>';
+      return;
+    }
+
+    listEl.innerHTML = groups
+      .map((g) => {
+        const isIn = g.direction === 'IN';
+        const isRaw = g.item_type === 'RAW_MATERIAL';
+        const metaParts = [
+          formatDateIdShort(g.date),
+          isRaw ? 'Bahan Baku' : 'Produk Jadi',
+          `${g.item_count} item`,
+          g.created_by_username ? `Oleh: ${g.created_by_username}` : '',
+        ].filter(Boolean);
+        return `
+          <button type="button" class="pwa-row pwa-item-card" data-group-uuid="${esc(g.bulk_group_uuid)}">
+            <div class="pwa-item-info">
+              <div class="pwa-item-name">${esc(g.description || 'Input Massal')}</div>
+              <div class="pwa-row-sub pwa-tabular">${esc(metaParts.join(' · '))}</div>
+              ${isRaw && g.total_value > 0 ? `<div class="pwa-row-sub pwa-tabular">${formatCurrencyId(g.total_value)}</div>` : ''}
+            </div>
+            <span class="pwa-pill ${isIn ? 'is-in' : 'is-out'}">${isIn ? 'Masuk' : 'Keluar'}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-group-uuid]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openBulkGroupDetailSheet({
+          bulkGroupUuid: btn.dataset.groupUuid,
+          onChanged,
+          onBackToHistory: () => openBulkHistorySheet({ onChanged }),
+        });
+      });
+    });
+  };
+
+  overlay.querySelector('#bh-dir').addEventListener('change', (e) => {
+    filterDir = e.target.value;
+    renderGroups();
+  });
+  overlay.querySelector('#bh-type').addEventListener('change', (e) => {
+    filterType = e.target.value;
+    renderGroups();
+  });
+
+  await renderGroups();
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -94,9 +338,12 @@ export async function renderBulkView(container, { state }) {
 
   container.innerHTML = `
     <div class="pwa-bulk-wrap">
-      <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal">
-        <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Masuk</button>
-        <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Keluar</button>
+      <div class="pwa-bulk-top-bar">
+        <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal" style="flex: 1;">
+          <button type="button" role="tab" aria-selected="${String(mode === 'IN')}" class="pwa-seg-btn ${mode === 'IN' ? 'is-active is-in' : ''}" data-mode="IN">Masuk</button>
+          <button type="button" role="tab" aria-selected="${String(mode === 'OUT')}" class="pwa-seg-btn ${mode === 'OUT' ? 'is-active is-out' : ''}" data-mode="OUT">Keluar</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm pwa-btn-nowrap" id="btn-bulk-history">Riwayat</button>
       </div>
 
       <section class="pwa-card pwa-bulk-header-card" aria-label="Informasi umum transaksi massal">
@@ -330,6 +577,13 @@ export async function renderBulkView(container, { state }) {
       renderBulkView(container, { state });
     });
   });
+
+  const btnBulkHistory = container.querySelector('#btn-bulk-history');
+  if (btnBulkHistory) {
+    btnBulkHistory.addEventListener('click', () => {
+      openBulkHistorySheet({ onChanged: () => renderBulkView(container, { state }) });
+    });
+  }
 
   const btnAddRow = container.querySelector('#btn-add-row');
   const btnSaveBulk = container.querySelector('#btn-save-bulk');

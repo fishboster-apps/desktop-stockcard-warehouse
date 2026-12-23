@@ -33,6 +33,7 @@ Route::prefix('v1')->middleware(['address.key', 'throttle:stockcard-api'])->grou
         ->withoutMiddleware('throttle:stockcard-api')
         ->group(function () {
             Route::get('/logs', [WarehouseController::class, 'logs']);
+            Route::get('/users', [WarehouseController::class, 'users']);
             Route::get('/trash', [WarehouseController::class, 'trash']);
             Route::post('/restore', [WarehouseController::class, 'restore']);
         });

@@ -1,6 +1,6 @@
 # PRD v6: Pelacakan Input Massal (`bulk_group_uuid`), Audit Rombongan & Hardening Skala
 
-> **Versi:** `v6.0` · **Status:** Backlog Terencana (setelah v5 stabil di operasional).  
+> **Versi:** `v4.2.0` *(SemVer — dokumen `PRD-v6`)* · **Status:** Implemented — Menunggu verifikasi E2E & deploy Hostinger.  
 > **Dukungan Versi Sebelumnya:** Mendukung **v2 – v5** (kolom `bulk_group_uuid` bersifat `NULLABLE` & server wajib *preserve* nilai lama jika `.exe` v4/v5 tidak mengirim field tersebut).  
 > **Prasyarat:** **PRD v5** (Conscious Auto-Sync & Klausul Ketahanan Data) sudah selesai dan terverifikasi di lapangan.  
 > **Prinsip Inti:** *Zero breaking change untuk `.exe` v4/v5, UI tetap 4 tab sederhana, data historis bulk mudah diaudit.*

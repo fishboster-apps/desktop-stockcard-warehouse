@@ -31,6 +31,7 @@ class SyncController extends Controller
             'transactions' => ['sometimes', 'array', 'max:100'],
             'transactions.*.uuid' => ['required', 'uuid'],
             'transactions.*.item_uuid' => ['required', 'uuid'],
+            'transactions.*.bulk_group_uuid' => ['nullable', 'uuid'],
             'transactions.*.date' => ['required', 'string', 'max:20'],
             'transactions.*.description' => ['required', 'string', 'max:255'],
             'transactions.*.distribution' => ['nullable', 'string', 'max:255'],
@@ -114,6 +115,7 @@ class SyncController extends Controller
                         'uuid' => $transData['uuid'],
                         'warehouse_id' => $warehouseId,
                         'item_uuid' => $transData['item_uuid'],
+                        'bulk_group_uuid' => $transData['bulk_group_uuid'] ?? null,
                         'date' => $transData['date'],
                         'description' => $transData['description'],
                         'distribution' => $transData['distribution'] ?? null,
@@ -133,7 +135,11 @@ class SyncController extends Controller
                 } elseif ((int) $existingTrans->warehouse_id === (int) $warehouseId) {
                     if ($ts->gt($existingTrans->updated_at)) {
                         $wasDeleted = $existingTrans->deleted_at !== null;
+                        $bulkGroupUuid = array_key_exists('bulk_group_uuid', $transData)
+                            ? $transData['bulk_group_uuid']
+                            : $existingTrans->bulk_group_uuid;
                         $existingTrans->forceFill([
+                            'bulk_group_uuid' => $bulkGroupUuid,
                             'date' => $transData['date'],
                             'description' => $transData['description'],
                             'distribution' => $transData['distribution'] ?? null,
@@ -186,6 +192,7 @@ class SyncController extends Controller
             ->orderBy('updated_at');
 
         $transQuery = StockTransaction::withTrashed()
+            ->with('user:id,username')
             ->where('warehouse_id', $warehouseId)
             ->orderBy('updated_at');
 
@@ -197,9 +204,17 @@ class SyncController extends Controller
         $items = $itemsQuery->paginate($perPage, ['*'], 'items_page');
         $transactions = $transQuery->paginate($perPage, ['*'], 'transactions_page');
 
+        $serializedTransactions = collect($transactions->items())->map(function (StockTransaction $tr) {
+            $data = $tr->toArray();
+            $data['username'] = $tr->user?->username;
+            unset($data['user']);
+
+            return $data;
+        })->all();
+
         return response()->json([
             'items' => $items->items(),
-            'transactions' => $transactions->items(),
+            'transactions' => $serializedTransactions,
             'has_more' => $items->hasMorePages() || $transactions->hasMorePages(),
             'server_time' => now()->utc()->toIso8601String(),
         ]);

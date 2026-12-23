@@ -9,11 +9,16 @@ import {
 } from './db.js';
 
 const BATCH_SIZE = 100;
+const PUSH_BATCH_PACING_MS = 180;
 const SYNC_LOG_META_KEY = 'sync_logs';
 const MAX_SYNC_LOGS = 10;
 const SINCE_OVERLAP_SECONDS = 2;
 export const AUTO_SYNC_TIMEOUT_MS = 10000;
 export const MANUAL_SYNC_TIMEOUT_MS = 15000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 let needsFollowupSync = false;
 let beforeUnloadAttached = false;
@@ -248,13 +253,17 @@ export async function updateConnectionAndGate() {
     }
   }
 
+  const lastSyncAt = await getMeta('last_sync_at');
   const mustSync = isOnline && dirtyCount > 0 && !isSyncing;
+  const needsInitialSync = isOnline && !lastSyncAt && dirtyCount === 0 && !isSyncing;
   window.__pwaSyncLocked = mustSync;
 
   if (banner && bannerText) {
-    banner.hidden = !mustSync;
+    banner.hidden = !(mustSync || needsInitialSync);
     if (mustSync) {
       bannerText.textContent = `Koneksi internet tersedia dan ada ${dirtyCount} perubahan lokal belum dikirim. Tekan Sync Sekarang untuk melanjutkan.`;
+    } else if (needsInitialSync) {
+      bannerText.textContent = 'Perangkat baru — tekan Sync Sekarang untuk memuat data gudang.';
     }
   }
 
@@ -262,7 +271,7 @@ export async function updateConnectionAndGate() {
     el.disabled = mustSync || isSyncing;
   });
 
-  return { isOnline, dirtyCount, mustSync, isSyncing };
+  return { isOnline, dirtyCount, mustSync, needsInitialSync, isSyncing };
 }
 
 async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
@@ -317,6 +326,9 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
       const syncedItemUuids = Array.isArray(pushData.synced_item_uuids) ? pushData.synced_item_uuids : [];
       await clearDirtyFlags('items', syncedItemUuids);
       pushedCount += syncedItemUuids.length;
+      if (i + BATCH_SIZE < dirtyItems.length) {
+        await sleep(PUSH_BATCH_PACING_MS);
+      }
     }
 
     // 2. Push seluruh batch TRANSACTIONS setelah semua ITEMS selesai
@@ -364,10 +376,14 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
         : [];
       await clearDirtyFlags('transactions', syncedTransUuids);
       pushedCount += syncedTransUuids.length;
+      if (i + BATCH_SIZE < dirtyTrans.length) {
+        await sleep(PUSH_BATCH_PACING_MS);
+      }
     }
 
-    // 3. Pull seluruh halaman (overlap window 2 detik) ke buffer memori dulu
+    // 3. Pull: Initial pull (!lastSyncAt) commit per halaman; Delta pull buffer atomik semua halaman
     const lastSyncAt = await getMeta('last_sync_at');
+    const isInitialPull = !lastSyncAt;
     const pullSince = shiftSinceBack(lastSyncAt, SINCE_OVERLAP_SECONDS);
     let itemsPage = 1;
     let transactionsPage = 1;
@@ -375,9 +391,15 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
     let hasMore = true;
     const allPulledItems = [];
     const allPulledTrans = [];
+    const statusTextEl = document.getElementById('status-text');
 
     while (hasMore) {
-      onStatus?.('Mengambil pembaruan...');
+      const pageLabel = `Memuat data... hal. ${itemsPage}`;
+      onStatus?.(pageLabel);
+      if (statusTextEl && (itemsPage > 1 || isInitialPull)) {
+        statusTextEl.textContent = pageLabel;
+      }
+
       const params = new URLSearchParams({
         items_page: String(itemsPage),
         transactions_page: String(transactionsPage),
@@ -402,7 +424,7 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
         await appendSyncLog({
           mode,
           pushed: pushedCount,
-          pulled: 0,
+          pulled: pulledCount,
           status: 'error',
           code: pullRes.status,
           message: authErr.message,
@@ -421,10 +443,20 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
       }
 
       const pulledItems = (pullData.items || []).map((it) => ({ ...it, is_dirty: 0 }));
-      const pulledTrans = (pullData.transactions || []).map((tr) => ({ ...tr, is_dirty: 0 }));
+      const pulledTrans = (pullData.transactions || []).map((tr) => ({
+        ...tr,
+        bulk_group_uuid: tr.bulk_group_uuid || null,
+        created_by_username: tr.username || tr.created_by_username || null,
+        is_dirty: 0,
+      }));
 
-      allPulledItems.push(...pulledItems);
-      allPulledTrans.push(...pulledTrans);
+      if (isInitialPull) {
+        await commitAtomic({ items: pulledItems, transactions: pulledTrans });
+        pulledCount += pulledItems.length + pulledTrans.length;
+      } else {
+        allPulledItems.push(...pulledItems);
+        allPulledTrans.push(...pulledTrans);
+      }
 
       hasMore = Boolean(pullData.has_more);
       if (hasMore) {
@@ -433,14 +465,20 @@ async function runSingleSyncCycle({ mode = 'manual', onStatus = null } = {}) {
       }
     }
 
-    // 4. Commit seluruh hasil pull + last_sync_at dalam 1 transaksi atomik lokal
-    pulledCount = allPulledItems.length + allPulledTrans.length;
+    // 4. Commit hasil pull (delta) + majukan last_sync_at setelah seluruh halaman sukses
     const metaUpdates = firstServerTime ? [{ key: 'last_sync_at', value: firstServerTime }] : [];
-    await commitAtomic({
-      items: allPulledItems,
-      transactions: allPulledTrans,
-      meta: metaUpdates,
-    });
+    if (isInitialPull) {
+      if (metaUpdates.length > 0) {
+        await commitAtomic({ meta: metaUpdates });
+      }
+    } else {
+      pulledCount = allPulledItems.length + allPulledTrans.length;
+      await commitAtomic({
+        items: allPulledItems,
+        transactions: allPulledTrans,
+        meta: metaUpdates,
+      });
+    }
 
     await appendSyncLog({
       mode,

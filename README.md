@@ -17,16 +17,16 @@ stockCard/
 
 ## Versi & Matriks Kompatibilitas
 
-> **Versi Rilis Aktif:** `v5.0.0` (Desktop `.exe` + Laravel API + PWA Mobile — menunggu verifikasi E2E akhir)
+> **Versi Rilis Aktif:** `v4.2.0` (PRD v6 — Desktop `.exe` + Laravel API + PWA Mobile)
 
 | Versi | Fokus Utama | Status | Dukungan Versi Sebelumnya |
 | :--- | :--- | :--- | :--- |
 | **`v1.x`** | Desktop offline-first (Python + SQLite), ekspor Excel A4 & backup | Selesai | — (rilis awal) |
 | **`v2.x`** | Online-offline sync multi-warehouse (Laravel API + *Mumble-style*) | Selesai | **v1** (auto-migrasi SQLite lokal + backup `.db`) |
 | **`v3.x`** | Harga snapshot Bahan Baku, pengeluaran bulanan & kategori opsional | Selesai | **v1 – v2** (auto-migrasi SQLite & kompatibel API v2) |
-| **`v4.x`** | PWA Mobile (QR pairing, strict `15/13/10`, tanpa Arsip, hardening sync/auth) | Selesai | **v1 – v3** (DB Desktop v1–v3 & `.exe` v2–v4) |
-| **`v5.0`** | Conscious Auto-Sync (`Save → Push + Pull`), transaksi/rollback & proteksi `401` | **Implemented (Uji E2E)** | **v2 – v4** (0 migrasi MySQL, `.exe` v4 tetap 100% aman) |
-| **`v6.0`** | Pelacakan input massal (`bulk_group_uuid`) & hardening skala opsional | Backlog PRD | **v2 – v5** (kolom `NULLABLE` + *preserve* utk `.exe` v4/v5) |
+| **`v4.0.0`** | PWA Mobile (QR pairing, strict `15/13/10`, tanpa Arsip, hardening sync/auth) | Selesai | **v1 – v3** (DB Desktop v1–v3 & `.exe` v2–v4) |
+| **`v4.1.0`** *(PRD v5)* | Conscious Auto-Sync (`Save → Push + Pull`), paginasi Detail PWA & fix soft-delete | Selesai | **v2 – v4.0** (0 migrasi MySQL, `.exe` v4.0 tetap aman) |
+| **`v4.2.0`** *(PRD v6)* | Pelacakan input massal (`bulk_group_uuid`), read-only `username`, backfill & cache `VerifyAddressKey` | **Aktif (Uji E2E)** | **v2 – v4.1** (kolom `NULLABLE` + *preserve* utk `.exe` lama) |
 
 ---
 
@@ -93,6 +93,15 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 
 ---
 
+## Highlights Pelacakan Massal & Hardening (`v4.2.0` / PRD v6)
+- **`bulk_group_uuid` lintas Desktop & PWA:** setiap simpan `Massal` dikelompokkan dalam 1 UUIDv4, dilengkapi dialog **`Riwayat`** (`Desktop`) & bottom sheet **`Riwayat Input Massal`** (`PWA`, tetap 4 tab) plus badge **`Massal`** dan **`Hapus Rombongan (N)`** atomik.
+- **Read-only penginput (`username`) + Backfill otomatis:** `SyncController::pull()` menyertakan `username` dari `user_id` eksisting; saat Desktop lama upgrade dan online pertama kali, transaksi `synced` lama otomatis di-backfill satu kali tanpa mengubah `sync_status`.
+- **Ketahanan *initial pull* & Hostinger:** perangkat baru (`!last_sync_at`) commit per halaman + tampil progres halaman + banner `Perangkat baru — tekan Sync Sekarang`, jeda `180ms` antar batch push PWA, serta cache verifikasi positif `VerifyAddressKey` (`5` menit, auto-invalidasi saat hash `.env` berubah).
+- **Backward compatible:** `.exe` v4.0/v4.1 lama tetap aman (*preserve rule* mencegah `bulk_group_uuid` tertimpa `NULL`).
+- **Polish UI Desktop:** tombol icon **`🌐`** Server & **`🔄`** Sync di kiri label status, icon **`💾`** Backup Database & **`📜`** Riwayat Input Massal (dengan tooltip), tombol **`👥 Pengguna`** (`GET /api/v1/warehouse/users`), label **`Login Ulang`** / proteksi **`Register`**, serta penyimpanan `password` profil lokal.
+
+---
+
 ## Highlights Conscious Auto-Sync (v5)
 - **Mobile PWA (`api/resources/js/pwa/`):** auto-sync **`Save → Push → Pull`** aktif default saat online (`Menyimpan & sinkron...`, ikon sync Top Bar berputar, `beforeunload` guard selama sync, riwayat 10 sync lokal di tab `Lainnya`, serta proteksi data offline saat `401`/`403`).
 - **Desktop (`desktop/`):** checkbox opsional **`Auto-Sync saat simpan (Push + Pull)`** per profil di **`Pengaturan Koneksi Server`** (default **`OFF`**), *single-flight* dengan progress bar, nol popup sukses pada auto-sync, serta **`WM_DELETE_WINDOW` close guard**.
@@ -136,4 +145,8 @@ Folder `api/storage/app/private` dan `api/storage/app/public` di-ignore di Git a
 - [Phase 5.2 — Integrasi View PWA, Feedback UI & Build Vite](docs/TODOLIST-5/TODOLIST-PHASE-5-2.md)
 - [Phase 5.3 — Pengaturan, Engine Auto-Sync & Close Guard Desktop](docs/TODOLIST-5/TODOLIST-PHASE-5-3.md)
 - [Phase 5.4 — Uji E2E Lintas Perangkat, Build Rilis & Dokumentasi](docs/TODOLIST-5/TODOLIST-PHASE-5-4.md)
-- [PRD v6 (Pelacakan Input Massal `bulk_group_uuid` & Hardening Skala)](docs/PRD-v6.md)
+- [PRD v6 — `v4.2.0` (Pelacakan Input Massal `bulk_group_uuid` & Hardening Skala)](docs/PRD-v6.md)
+- [Phase 6.1 — Skema MySQL `bulk_group_uuid`, Preserve Rule & Read-Only `username`](docs/TODOLIST-6/TODOLIST-PHASE-6-1.md)
+- [Phase 6.2 — Desktop `bulk_group_uuid`, Riwayat Massal & Backfill `username`](docs/TODOLIST-6/TODOLIST-PHASE-6-2.md)
+- [Phase 6.3 — Mobile PWA `bulk_group_uuid`, Sheet Riwayat & Badge `Massal`](docs/TODOLIST-6/TODOLIST-PHASE-6-3.md)
+- [Phase 6.4 — Hardening Skala Opsional & Rilis `v4.2.0`](docs/TODOLIST-6/TODOLIST-PHASE-6-4.md)

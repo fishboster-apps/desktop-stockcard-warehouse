@@ -1506,6 +1506,21 @@ textarea:focus {
   color: var(--text-primary);
 }
 
+.pwa-bulk-top-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pwa-badge-bulk {
+  background: #eef1f5;
+  color: #475569;
+  border: 1px solid var(--border-default);
+  cursor: pointer;
+  font-family: inherit;
+  padding: 2px 7px;
+}
+
 .pwa-main.is-unauth {
   padding-bottom: 24px;
   display: flex;

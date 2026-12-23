@@ -138,3 +138,79 @@ def test_sync_service_shifts_since_and_uses_first_server_time(tmp_path):
         assert get_profile_by_id(conn, profile_id)["last_sync_at"] == "2026-12-03T12:05:00+00:00"
     finally:
         conn.close()
+
+
+def test_sync_service_backfills_missing_usernames_once_without_changing_sync_status(tmp_path):
+    from src.db.profile_repo import update_profile_sync_state
+
+    conn = init_db(db_path=tmp_path / "sync_backfill.db")
+    try:
+        profile_id = create_profile(
+            conn,
+            profile_name="UpgradeV5",
+            address="https://api.example.com",
+            address_key="ak",
+            warehouse="WH-01",
+            warehouse_key="wk",
+            username="admin",
+            access_token="tok-1",
+            is_active=True,
+        )
+        update_profile_sync_state(conn, profile_id, last_sync_at="2026-12-20T00:00:00+00:00")
+
+        item_id = create_item(conn, "FINISHED_GOODS", "FG-1", "Produk Lama", "pcs")
+        trans_id = create_transaction(conn, item_id, "2026-12-10", "Trans Lama", in_qty=5)
+        item_uuid = conn.execute("SELECT uuid FROM items WHERE id = ?", (item_id,)).fetchone()["uuid"]
+        trans_uuid = conn.execute("SELECT uuid FROM transactions WHERE id = ?", (trans_id,)).fetchone()["uuid"]
+        conn.execute("UPDATE items SET sync_status = 'synced' WHERE id = ?", (item_id,))
+        conn.execute(
+            "UPDATE transactions SET sync_status = 'synced', updated_at = '2026-12-10T00:00:00+00:00', created_by_username = NULL WHERE id = ?",
+            (trans_id,),
+        )
+        conn.commit()
+
+        mock_client = MagicMock()
+        mock_client.pull_page.return_value = {
+            "items": [],
+            "transactions": [
+                {
+                    "uuid": trans_uuid,
+                    "item_uuid": item_uuid,
+                    "bulk_group_uuid": "11111111-1111-4111-8111-111111111111",
+                    "username": "sari",
+                    "date": "2026-12-10",
+                    "description": "Trans Lama",
+                    "in_qty": 5,
+                    "out_qty": 0,
+                    "updated_at": "2026-12-10T00:00:00+00:00",
+                }
+            ],
+            "has_more": False,
+            "server_time": "2026-12-23T10:00:00+00:00",
+        }
+
+        svc = SyncService(conn, mock_client, profile_id)
+        svc.sync()
+
+        # First sync after upgrade pulled with since=None for backfill
+        assert mock_client.pull_page.call_args.kwargs["since"] is None
+        row = conn.execute(
+            "SELECT created_by_username, sync_status FROM transactions WHERE id = ?",
+            (trans_id,),
+        ).fetchone()
+        assert row["created_by_username"] == "sari"
+        assert row["sync_status"] == "synced"
+        assert get_profile_by_id(conn, profile_id)["username_backfilled"] == 1
+
+        # Second sync uses incremental since again
+        mock_client.pull_page.reset_mock()
+        mock_client.pull_page.return_value = {
+            "items": [],
+            "transactions": [],
+            "has_more": False,
+            "server_time": "2026-12-23T10:05:00+00:00",
+        }
+        svc.sync()
+        assert mock_client.pull_page.call_args.kwargs["since"] is not None
+    finally:
+        conn.close()
