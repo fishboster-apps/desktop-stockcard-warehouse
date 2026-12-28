@@ -8,31 +8,37 @@ from src.services.trans_service import TransactionService
 from src.ui.helpers import format_date_id, format_number_id
 
 
+_DIR_MAP = {"Semua": None, "Masuk": "IN", "Keluar": "OUT"}
+
+
 class BulkHistoryDialog(tk.Toplevel):
-    """Browse grouped bulk transactions by bulk_group_uuid with atomic group delete."""
+    """Browse grouped bulk transactions by bulk_group_uuid for the active item type."""
 
     def __init__(
         self,
         parent: tk.Misc,
         trans_service: TransactionService,
+        item_type: str = "FINISHED_GOODS",
         on_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(parent)
         self.trans_service = trans_service
+        self.item_type = item_type if item_type in ("FINISHED_GOODS", "RAW_MATERIAL") else "FINISHED_GOODS"
+        self.is_raw = self.item_type == "RAW_MATERIAL"
         self.on_changed = on_changed
         self.groups: List[Dict[str, Any]] = []
         self.selected_group_uuid: Optional[str] = None
         self.selected_group_count: int = 0
 
-        self.title("Riwayat Input Massal")
-        self.geometry("920x580")
-        self.minsize(760, 460)
+        type_label = "Bahan Baku" if self.is_raw else "Produk Jadi"
+        self.title(f"Riwayat Input Massal — {type_label}")
+        self.geometry("900x580")
+        self.minsize(740, 460)
         self.transient(parent)
         self.grab_set()
         self.bind("<Escape>", lambda _e: self.destroy())
 
-        self.var_direction = tk.StringVar(value="ALL")
-        self.var_type = tk.StringVar(value="ALL")
+        self.var_direction = tk.StringVar(value="Semua")
 
         self._build_ui()
         self._load_groups()
@@ -68,25 +74,23 @@ class BulkHistoryDialog(tk.Toplevel):
             textvariable=self.var_direction,
             state="readonly",
             width=10,
-            values=("ALL", "IN", "OUT"),
+            values=("Semua", "Masuk", "Keluar"),
         )
         cb_dir.pack(side="left", padx=(0, 12))
         cb_dir.bind("<<ComboboxSelected>>", lambda _e: self._load_groups())
 
-        ttk.Label(filter_bar, text="Tipe:").pack(side="left", padx=(0, 4))
-        cb_type = ttk.Combobox(
+        btn_refresh = ttk.Button(
             filter_bar,
-            textvariable=self.var_type,
-            state="readonly",
-            width=16,
-            values=("ALL", "FINISHED_GOODS", "RAW_MATERIAL"),
+            text="🔄",
+            width=3,
+            style="Action.TButton",
+            command=self._load_groups,
         )
-        cb_type.pack(side="left", padx=(0, 12))
-        cb_type.bind("<<ComboboxSelected>>", lambda _e: self._load_groups())
+        btn_refresh.pack(side="right")
+        self._attach_tooltip(btn_refresh, "Muat Ulang")
 
-        ttk.Button(filter_bar, text="Muat Ulang", style="Action.TButton", command=self._load_groups).pack(side="left")
         self.lbl_count = ttk.Label(filter_bar, text="")
-        self.lbl_count.pack(side="right")
+        self.lbl_count.pack(side="right", padx=(0, 8))
 
         # Split pane: top = summary groups, bottom = group line items
         paned = ttk.PanedWindow(container, orient="vertical")
@@ -95,25 +99,36 @@ class BulkHistoryDialog(tk.Toplevel):
         top_frame = ttk.LabelFrame(paned, text="Daftar Rombongan Massal", padding=6)
         paned.add(top_frame, weight=3)
 
-        cols = ("date", "dir", "type", "desc", "dist", "count", "total", "user")
-        self.group_tree = ttk.Treeview(top_frame, columns=cols, show="headings", selectmode="browse")
-        self.group_tree.heading("date", text="Tanggal")
-        self.group_tree.heading("dir", text="Arah")
-        self.group_tree.heading("type", text="Tipe")
-        self.group_tree.heading("desc", text="Keterangan")
-        self.group_tree.heading("dist", text="Distribusi")
-        self.group_tree.heading("count", text="Item")
-        self.group_tree.heading("total", text="Total Nilai")
-        self.group_tree.heading("user", text="Oleh")
-
-        self.group_tree.column("date", width=90, anchor="center")
-        self.group_tree.column("dir", width=65, anchor="center")
-        self.group_tree.column("type", width=95, anchor="center")
-        self.group_tree.column("desc", width=220, anchor="w")
-        self.group_tree.column("dist", width=120, anchor="w")
-        self.group_tree.column("count", width=55, anchor="center")
-        self.group_tree.column("total", width=105, anchor="e")
-        self.group_tree.column("user", width=90, anchor="w")
+        if self.is_raw:
+            cols = ("date", "dir", "desc", "count", "total", "user")
+            self.group_tree = ttk.Treeview(top_frame, columns=cols, show="headings", selectmode="browse")
+            self.group_tree.heading("date", text="Tanggal")
+            self.group_tree.heading("dir", text="Arah")
+            self.group_tree.heading("desc", text="Keterangan")
+            self.group_tree.heading("count", text="Item")
+            self.group_tree.heading("total", text="Total Nilai")
+            self.group_tree.heading("user", text="Oleh")
+            self.group_tree.column("date", width=95, anchor="center")
+            self.group_tree.column("dir", width=75, anchor="center")
+            self.group_tree.column("desc", width=330, anchor="w")
+            self.group_tree.column("count", width=65, anchor="center")
+            self.group_tree.column("total", width=130, anchor="e")
+            self.group_tree.column("user", width=105, anchor="w")
+        else:
+            cols = ("date", "dir", "desc", "dist", "count", "user")
+            self.group_tree = ttk.Treeview(top_frame, columns=cols, show="headings", selectmode="browse")
+            self.group_tree.heading("date", text="Tanggal")
+            self.group_tree.heading("dir", text="Arah")
+            self.group_tree.heading("desc", text="Keterangan")
+            self.group_tree.heading("dist", text="Distribusi")
+            self.group_tree.heading("count", text="Item")
+            self.group_tree.heading("user", text="Oleh")
+            self.group_tree.column("date", width=95, anchor="center")
+            self.group_tree.column("dir", width=75, anchor="center")
+            self.group_tree.column("desc", width=290, anchor="w")
+            self.group_tree.column("dist", width=170, anchor="w")
+            self.group_tree.column("count", width=65, anchor="center")
+            self.group_tree.column("user", width=105, anchor="w")
 
         vsb_g = ttk.Scrollbar(top_frame, orient="vertical", command=self.group_tree.yview)
         self.group_tree.configure(yscrollcommand=vsb_g.set)
@@ -124,35 +139,73 @@ class BulkHistoryDialog(tk.Toplevel):
         bot_frame = ttk.LabelFrame(paned, text="Detail Barang dalam Rombongan", padding=6)
         paned.add(bot_frame, weight=2)
 
-        dcols = ("item", "batch", "dist_exp", "in_qty", "out_qty", "total", "user")
-        self.detail_tree = ttk.Treeview(bot_frame, columns=dcols, show="headings")
-        self.detail_tree.heading("item", text="Barang")
-        self.detail_tree.heading("batch", text="No. Batch")
-        self.detail_tree.heading("dist_exp", text="Distribusi / Exp")
-        self.detail_tree.heading("in_qty", text="Masuk")
-        self.detail_tree.heading("out_qty", text="Keluar")
-        self.detail_tree.heading("total", text="Total")
-        self.detail_tree.heading("user", text="Oleh")
-
-        self.detail_tree.column("item", width=250, anchor="w")
-        self.detail_tree.column("batch", width=100, anchor="w")
-        self.detail_tree.column("dist_exp", width=130, anchor="w")
-        self.detail_tree.column("in_qty", width=80, anchor="e")
-        self.detail_tree.column("out_qty", width=80, anchor="e")
-        self.detail_tree.column("total", width=105, anchor="e")
-        self.detail_tree.column("user", width=85, anchor="w")
+        if self.is_raw:
+            dcols = ("item", "batch", "exp", "in_qty", "out_qty", "total", "user")
+            self.detail_tree = ttk.Treeview(bot_frame, columns=dcols, show="headings")
+            self.detail_tree.heading("item", text="Barang")
+            self.detail_tree.heading("batch", text="No. Batch")
+            self.detail_tree.heading("exp", text="Exp")
+            self.detail_tree.heading("in_qty", text="Masuk")
+            self.detail_tree.heading("out_qty", text="Keluar")
+            self.detail_tree.heading("total", text="Total")
+            self.detail_tree.heading("user", text="Oleh")
+            self.detail_tree.column("item", width=250, anchor="w")
+            self.detail_tree.column("batch", width=105, anchor="w")
+            self.detail_tree.column("exp", width=105, anchor="w")
+            self.detail_tree.column("in_qty", width=80, anchor="e")
+            self.detail_tree.column("out_qty", width=80, anchor="e")
+            self.detail_tree.column("total", width=115, anchor="e")
+            self.detail_tree.column("user", width=90, anchor="w")
+        else:
+            dcols = ("item", "batch", "dist", "in_qty", "out_qty", "user")
+            self.detail_tree = ttk.Treeview(bot_frame, columns=dcols, show="headings")
+            self.detail_tree.heading("item", text="Barang")
+            self.detail_tree.heading("batch", text="No. Batch")
+            self.detail_tree.heading("dist", text="Distribusi")
+            self.detail_tree.heading("in_qty", text="Masuk")
+            self.detail_tree.heading("out_qty", text="Keluar")
+            self.detail_tree.heading("user", text="Oleh")
+            self.detail_tree.column("item", width=280, anchor="w")
+            self.detail_tree.column("batch", width=115, anchor="w")
+            self.detail_tree.column("dist", width=165, anchor="w")
+            self.detail_tree.column("in_qty", width=85, anchor="e")
+            self.detail_tree.column("out_qty", width=85, anchor="e")
+            self.detail_tree.column("user", width=95, anchor="w")
 
         vsb_d = ttk.Scrollbar(bot_frame, orient="vertical", command=self.detail_tree.yview)
         self.detail_tree.configure(yscrollcommand=vsb_d.set)
         self.detail_tree.pack(side="left", fill="both", expand=True)
         vsb_d.pack(side="right", fill="y")
 
+    @staticmethod
+    def _attach_tooltip(widget: tk.Widget, text: str) -> None:
+        tip: Dict[str, Optional[tk.Toplevel]] = {"win": None}
+
+        def _show(_event=None) -> None:
+            if tip["win"] is not None:
+                return
+            x = widget.winfo_rootx() + 12
+            y = widget.winfo_rooty() + widget.winfo_height() + 4
+            win = tk.Toplevel(widget)
+            win.wm_overrideredirect(True)
+            win.wm_geometry(f"+{x}+{y}")
+            lbl = tk.Label(win, text=text, background="#333333", foreground="#FFFFFF", padx=6, pady=2)
+            lbl.pack()
+            tip["win"] = win
+
+        def _hide(_event=None) -> None:
+            if tip["win"] is not None:
+                tip["win"].destroy()
+                tip["win"] = None
+
+        widget.bind("<Enter>", _show)
+        widget.bind("<Leave>", _hide)
+
     def _load_groups(self) -> None:
-        direction = self.var_direction.get()
-        item_type = self.var_type.get()
+        direction = _DIR_MAP.get(self.var_direction.get())
         self.groups = self.trans_service.list_bulk_groups(
-            item_type=None if item_type == "ALL" else item_type,
-            direction=None if direction == "ALL" else direction,
+            item_type=self.item_type,
+            direction=direction,
         )
 
         self.group_tree.delete(*self.group_tree.get_children())
@@ -163,23 +216,27 @@ class BulkHistoryDialog(tk.Toplevel):
 
         for g in self.groups:
             dir_label = "Masuk" if g["direction"] == "IN" else "Keluar"
-            type_label = "Bahan Baku" if g["item_type"] == "RAW_MATERIAL" else "Produk Jadi"
-            total_str = f"Rp {format_number_id(g['total_value'])}" if g["item_type"] == "RAW_MATERIAL" and g["total_value"] else "-"
-            self.group_tree.insert(
-                "",
-                "end",
-                iid=g["bulk_group_uuid"],
-                values=(
+            if self.is_raw:
+                total_str = f"Rp {format_number_id(g['total_value'])}" if g["total_value"] else "-"
+                values = (
                     format_date_id(g["date"]),
                     dir_label,
-                    type_label,
                     g["description"] or "-",
-                    g["distribution"] or "-",
                     int(g["item_count"]),
                     total_str,
                     g["created_by_username"] or "-",
-                ),
-            )
+                )
+            else:
+                values = (
+                    format_date_id(g["date"]),
+                    dir_label,
+                    g["description"] or "-",
+                    g["distribution"] or "-",
+                    int(g["item_count"]),
+                    g["created_by_username"] or "-",
+                )
+            self.group_tree.insert("", "end", iid=g["bulk_group_uuid"], values=values)
+
         self.lbl_count.config(text=f"Total: {len(self.groups)} rombongan")
 
     def _on_group_selected(self, _event=None) -> None:
@@ -198,25 +255,31 @@ class BulkHistoryDialog(tk.Toplevel):
 
         self.detail_tree.delete(*self.detail_tree.get_children())
         for r in rows:
-            dist_exp = r["exp"] if r["item_type"] == "RAW_MATERIAL" else r["distribution"]
             unit = f" {r['item_unit']}" if r.get("item_unit") else ""
             item_label = f"{r['item_name']}{unit}"
             in_str = format_number_id(r["in_qty"]) if r["in_qty"] > 0 else "-"
             out_str = format_number_id(r["out_qty"]) if r["out_qty"] > 0 else "-"
-            total_str = f"Rp {format_number_id(r['total_price'])}" if r["item_type"] == "RAW_MATERIAL" and r["total_price"] else "-"
-            self.detail_tree.insert(
-                "",
-                "end",
-                values=(
+            if self.is_raw:
+                total_str = f"Rp {format_number_id(r['total_price'])}" if r["total_price"] else "-"
+                values = (
                     item_label,
                     r["batch_no"] or "-",
-                    dist_exp or "-",
+                    r["exp"] or "-",
                     in_str,
                     out_str,
                     total_str,
                     r["created_by_username"] or "-",
-                ),
-            )
+                )
+            else:
+                values = (
+                    item_label,
+                    r["batch_no"] or "-",
+                    r["distribution"] or "-",
+                    in_str,
+                    out_str,
+                    r["created_by_username"] or "-",
+                )
+            self.detail_tree.insert("", "end", values=values)
 
         self.btn_delete_group.config(
             state="normal" if rows else "disabled",

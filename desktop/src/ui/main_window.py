@@ -1146,6 +1146,7 @@ class MainWindow(ttk.Frame):
         BulkHistoryDialog(
             parent=self.parent,
             trans_service=self.trans_service,
+            item_type=self.active_tab,
             on_changed=self._after_trans_change,
         )
 

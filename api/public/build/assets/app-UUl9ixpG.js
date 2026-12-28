@@ -132,24 +132,24 @@ var e=null;function t(){return e||(e=new Promise((e,t)=>{let n=indexedDB.open(`s
         </div>
         <h1 class="pwa-detail-title" style="margin-bottom: 4px;">Edit Rombongan</h1>
       `:`
-        <div class="pwa-bulk-top-bar">
-          <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal" style="flex: 1;">
-            <button type="button" role="tab" aria-selected="${String(o===`IN`)}" class="pwa-seg-btn ${o===`IN`?`is-active is-in`:``}" data-mode="IN">Masuk</button>
-            <button type="button" role="tab" aria-selected="${String(o===`OUT`)}" class="pwa-seg-btn ${o===`OUT`?`is-active is-out`:``}" data-mode="OUT">Keluar</button>
-          </div>
-          <button type="button" class="pwa-icon-btn pwa-bulk-history-btn" id="btn-bulk-history" title="Riwayat Input Massal" aria-label="Riwayat Input Massal">
-            ${he}
-          </button>
+        <div class="pwa-segmented" role="tablist" aria-label="Tipe barang">
+          <button type="button" role="tab" aria-selected="${String(!c)}" class="pwa-seg-btn ${c?``:`is-active`}" data-item-type="FINISHED_GOODS">Produk Jadi</button>
+          <button type="button" role="tab" aria-selected="${String(c)}" class="pwa-seg-btn ${c?`is-active`:``}" data-item-type="RAW_MATERIAL">Bahan Baku</button>
         </div>
       `}
 
       <section class="pwa-card pwa-bulk-header-card" aria-label="Informasi umum transaksi massal">
         ${a?``:`
           <div class="pwa-field">
-            <label>Tipe Barang</label>
-            <div class="pwa-segmented pwa-bulk-type-seg" role="tablist" aria-label="Tipe barang">
-              <button type="button" role="tab" aria-selected="${String(!c)}" class="pwa-seg-btn ${c?``:`is-active`}" data-item-type="FINISHED_GOODS">Produk Jadi</button>
-              <button type="button" role="tab" aria-selected="${String(c)}" class="pwa-seg-btn ${c?`is-active`:``}" data-item-type="RAW_MATERIAL">Bahan Baku</button>
+            <label>Arah Transaksi</label>
+            <div class="pwa-bulk-top-bar" style="margin-bottom: 0;">
+              <div class="pwa-segmented" role="tablist" aria-label="Jenis transaksi massal" style="flex: 1;">
+                <button type="button" role="tab" aria-selected="${String(o===`IN`)}" class="pwa-seg-btn ${o===`IN`?`is-active is-in`:``}" data-mode="IN">Masuk</button>
+                <button type="button" role="tab" aria-selected="${String(o===`OUT`)}" class="pwa-seg-btn ${o===`OUT`?`is-active is-out`:``}" data-mode="OUT">Keluar</button>
+              </div>
+              <button type="button" class="pwa-icon-btn pwa-bulk-history-btn" id="btn-bulk-history" title="Riwayat Input Massal" aria-label="Riwayat Input Massal">
+                ${he}
+              </button>
             </div>
           </div>
         `}
